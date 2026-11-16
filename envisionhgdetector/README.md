@@ -135,6 +135,68 @@ Common options:
 
 Default video output normally includes predictions, segments, features, a labeled video, and an ELAN file.
 
+## Saved video results and postprocessing
+
+Video results are grouped by source video and processing stage:
+
+```text
+data_folder/
+  analysis/
+    dtw_distances.npy
+    kinematic_features.csv
+    gesture_visualization.csv
+  videos/
+    video_name/
+      inference/
+        video_name_predictions.csv
+        video_name_segments.csv
+        video_name_features.npy
+        video_name_elan.eaf
+      postprocessing/
+        video_name_labeled.mp4
+        retracked/
+          video_name_tracked.mp4
+          video_name_world_landmarks.npy
+          ...
+        segments/
+          segment_name/
+            segment_name.mp4
+            segment_name_features.npy
+            segment_name_tracked.mp4
+            segment_name_world_landmarks.npy
+            segment_name_world_visibility_scores.npy
+            segment_name_image_landmarks.npy
+            segment_name_image_visibility_scores.npy
+```
+
+Files appear as their respective operations run. Combined inference also saves
+model-specific segments and features inside `inference/`. Existing outputs are
+not moved automatically into this layout.
+
+Cut full videos into segments, retrack the clips, then compare them:
+
+```python
+from pathlib import Path
+from envisionhgdetector import PostProcessing
+
+data_folder = Path("path/to/data_folder")
+post = PostProcessing(data_folder)
+post.cut_by_segments_batch(video_scope="full")
+post.extract_pose_from_videos_batch(video_scope="segments")
+distances, names, features = post.compute_gesture_kinematics_dtw()
+```
+
+Without `videos_folder`, cutting uses labeled full videos already saved in the
+results root?s `videos/` folder. Segment discovery selects source clips and excludes their retracked
+videos. DTW checks that every clip has world landmarks and a valid video frame
+rate before computing features or distances; each clip's frame rate is used for
+its kinematics.
+
+DTW saves the binary matrix `dtw_distances.npy` and the table `kinematic_features.csv` under `data_folder/analysis/`.
+`return_path` determines this location from the output root and `DIRS.ANALYSIS`;
+no separate analysis directory is passed. The returned gesture names give the
+row and column order of the distance matrix.
+
 ## Combined Detector
 
 The combined detector is available as a Python class. The current `use_cli.py` branch for `--detector combined` is intentionally not implemented yet.
@@ -271,7 +333,7 @@ The `clips` dictionary maps source videos to generated clip paths. `tracking` an
 
 With `elan_only=True`, the detector writes the `.eaf` file without the prediction, segment, feature, or labeled video files. The combined detector uses the same main filenames and may also write separate `*_cnn_features.npy` and `*_lightgbm_features.npy` files.
 
-The advanced processing steps create `gesture_segments/` with gesture clips and feature arrays, `retracked/` with tracked videos and `*_world_landmarks.npy` and `*_visibility.npy` arrays, and `analysis/` with `dtw_distances.csv`, `kinematic_features.csv`, and `gesture_visualization.csv`.
+The advanced processing steps create `gesture_segments/` with gesture clips and feature arrays, `retracked/` with tracked videos and `*_world_landmarks.npy` and `*_visibility.npy` arrays, and `analysis/` with `dtw_distances.npy`, `kinematic_features.csv`, and `gesture_visualization.csv`.
 
 `RealtimeGestureDetector.process_webcam()` writes a timestamped `output_realtime/session_YYYYMMDD_HHMMSS/` directory. It contains `raw_frame_results.csv` and `session_summary.csv`; when segments are found, it also contains `gesture_segments.csv` and `session_summary_detailed.csv`. Saving video produces `webcam_session.mp4`, and an ELAN file is created when saved video and segments are available.
 
@@ -323,3 +385,32 @@ Use `--camera-index 1` or another available device index. For automated or headl
 - The CLI combined-detector branch is not implemented; use the Python API shown above.
 - The `cnn` model configuration is not currently enabled by `DefaultConfig`; use `cnn_b` or `lightgbm`.
 - Full runtime testing requires the project's machine-learning and video dependencies. -->
+
+All file-based inference, rendering, and postprocessing calls receive the dataset
+output root, not `videos/` or a per-video directory. For example:
+
+```python
+from envisionhgdetector import label_video
+label_video(video_path="input/example.mp4", output_folder="output/lightgbm")
+```
+
+`label_video_batch` and `label_video_combined` also use `output_folder` for this
+root. The older `video_output_folder` / `videos_output_folder` keyword names are
+replaced. Existing output files are not moved. Realtime session output remains
+separate from this layout.
+
+The dashboard reads `dtw_distances.npy` (float64 from the analysis pipeline).
+Feature and visualization tables remain CSV. Existing CSV distance matrices can
+be converted without running DTW again:
+
+```powershell
+python tools/convert_dtw_to_npy.py output/lightgbm
+```
+
+The converter retains the CSV and refuses to overwrite an existing NPY file.
+
+Both analysis CSVs use a single identifier column, `video_id`:
+`kinematic_features.csv` contains `video_id` plus feature columns, and
+`gesture_visualization.csv` contains `video_id,x,y`. Regenerate analysis to
+replace the older `gesture_id` / `gesture` schema. Matrix row/column order still
+matches the feature CSV row order.
