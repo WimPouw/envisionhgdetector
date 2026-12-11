@@ -8,6 +8,7 @@ import pandas as pd
 import umap.umap_ as umap
 from pathlib import Path
 from typing import List, Tuple
+from tqdm import tqdm
 from shapedtw.shapedtw import shape_dtw
 from shapedtw.shapeDescriptors import RawSubsequenceDescriptor
 
@@ -120,8 +121,11 @@ def compute_gesture_kinematics_dtw(
     dtw_dist = np.zeros((num_gestures, num_gestures))
     
     # Compute DTW distances
+    num_pairs = num_gestures * (num_gestures - 1) // 2
+    progress_bar = tqdm(total=num_pairs, desc="Computing DTW distances", unit="pair")
     for i in range(num_gestures):
         for j in range(i + 1, num_gestures):
+            progress_bar.update(1)
             try:
                 result = shape_dtw(
                     x=gesture_data[i],
@@ -134,9 +138,10 @@ def compute_gesture_kinematics_dtw(
                 dtw_dist[i, j] = distance
                 dtw_dist[j, i] = distance
             except Exception as e:
-                print(f"Error computing DTW for gestures {gesture_names[i]} and {gesture_names[j]}: {e}")
+                tqdm.write(f"Error computing DTW for gestures {gesture_names[i]} and {gesture_names[j]}: {e}")
                 dtw_dist[i, j] = np.nan
                 dtw_dist[j, i] = np.nan
+    progress_bar.close()
     
     # Convert kinematic features to DataFrame
     features_df = pd.DataFrame([{

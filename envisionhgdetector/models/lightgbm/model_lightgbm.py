@@ -15,6 +15,7 @@ import joblib
 import os
 from typing import Optional, List, Dict, Any, Tuple
 from collections import deque
+from tqdm import tqdm
 from envisionhgdetector.state import LIGHTGBM_Config, Row, Labels, ModelNames, PredictionColumns
 from envisionhgdetector.utils import get_prediction, create_segments
 from .lightgbm_utils import expand_predictions_to_frames
@@ -668,7 +669,9 @@ class LightGBMGestureModel(ModelTemplate):
                 "no_gesture_confidence", "move_confidence", "timestamp",
             ])
 
-        for sampled_frame_number, landmarks in enumerate(sampled_landmarks):
+        for sampled_frame_number, landmarks in enumerate(
+            tqdm(sampled_landmarks, desc="Predicting from landmarks", unit="frame")
+        ):
             frame_number = sampled_frame_number * stride
             timestamp = frame_number / fps
             features = self.extract_features_from_landmarks(landmarks)
@@ -722,11 +725,7 @@ class LightGBMGestureModel(ModelTemplate):
                 motion_confidence=gesture_conf,
                 timestamp=timestamp
             ))
-            
-            if (sampled_frame_number + 1) % 500 == 0:
-                progress = (sampled_frame_number + 1) / len(sampled_landmarks) * 100
-                print(f"Progress: {progress:.1f}%")
-                
+
         # Convert to DataFrame
         results_df = pd.DataFrame(vars(prediction) for prediction in predictions)
         
@@ -774,11 +773,13 @@ class LightGBMGestureModel(ModelTemplate):
             min_detection_confidence=self.config.min_detection_confidence,
             min_tracking_confidence=self.config.min_tracking_confidence,
         ) as processor:
+            progress_bar = tqdm(total=total_frames or None, desc="Processing video frames", unit="frame")
             while True:
                 ret, frame = cap.read()
                 if not ret:
                     break
-                
+                progress_bar.update(1)
+
                 # Skip frames based on stride
                 if frame_number % stride != 0:
                     frame_number += 1
@@ -830,12 +831,8 @@ class LightGBMGestureModel(ModelTemplate):
                     ))
 
                 frame_number += 1
-            
-                # Progress update
-                if frame_number % 100 == 0:
-                    progress = frame_number / total_frames * 100
-                    print(f"Progress: {progress:.1f}%")
-        
+            progress_bar.close()
+
         cap.release()
         
         # Convert to DataFrame

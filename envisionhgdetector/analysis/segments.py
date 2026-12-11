@@ -6,6 +6,7 @@ import pandas as pd
 from pathlib import Path
 from typing import Literal
 from moviepy.video.io.VideoFileClip import VideoFileClip
+from tqdm import tqdm
 from envisionhgdetector.state import SegmentColumns
 from envisionhgdetector.utils import filter_segment_source_paths, filter_video_paths, return_path
 
@@ -120,7 +121,7 @@ def _cut_video(video_path: str, segments_df: pd.DataFrame, output_folder: Path, 
     video_obj = None
     try:
         video_obj = VideoFileClip(video_path)
-        for _, segment in segments_df.iterrows():
+        for _, segment in tqdm(segments_df.iterrows(), total=len(segments_df), desc="Cutting segment videos", unit="segment"):
             segment_idx =segment[SegmentColumns.SEGMENT_IDX] 
             start_time = segment[SegmentColumns.START_TIME]
             end_time = segment[SegmentColumns.END_TIME]
@@ -150,7 +151,8 @@ def _cut_video(video_path: str, segments_df: pd.DataFrame, output_folder: Path, 
                     segment_clip.write_videofile(
                         str(temp_path),
                         codec='libx264',
-                        audio=False
+                        audio=False,
+                        logger=None,  # outer tqdm bar replaces moviepy's per-clip bar
                     )
                     shutil.copy2(temp_path, segment_path)
                 except Exception as e:

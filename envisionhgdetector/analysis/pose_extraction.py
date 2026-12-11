@@ -4,6 +4,7 @@ import numpy as np
 from pathlib import Path
 from typing import Literal
 from scipy.ndimage import gaussian_filter1d
+from tqdm import tqdm
 
 from envisionhgdetector.utils import filter_segment_source_paths, filter_video_paths, return_path
 from envisionhgdetector.rendering.helpers import fix_codex
@@ -125,7 +126,8 @@ def extract_pose_from_video(
     world_landmarks = []
     world_visibility_scores = []
     world_frame_indices = []
-    
+
+    progress_bar = tqdm(total=total_frames or None, desc="Extracting pose", unit="frame")
     try:
         with PoseProcessor(
             model_complexity=2,
@@ -138,7 +140,8 @@ def extract_pose_from_video(
                 ret, frame = cap.read()
                 if not ret:
                     break
-                
+                progress_bar.update(1)
+
                 results = processor.process_frame(frame)
                 
                 if results.pose_world_landmarks:
@@ -187,6 +190,7 @@ def extract_pose_from_video(
     except Exception as e:
         print(f"Error during pose extraction for video {video_name}: {e}")
     finally:
+        progress_bar.close()
         if cap.isOpened():
             cap.release()
         if out.isOpened():
