@@ -244,7 +244,7 @@ def calc_holds(df, subslocs_L, subslocs_R, FPS, hand):
                         initial_move = min(subslocs_R)
 
                     hold_cluster = [cluster for cluster in hold_cluster if cluster[0] >= initial_move]
-                except:
+                except Exception:
                     pass  # Keep all clusters if filtering fails
 
                 # Calculate statistics

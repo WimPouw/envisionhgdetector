@@ -536,8 +536,8 @@ class LightGBMGestureModel(ModelTemplate):
                         # Binary single value - apply sigmoid
                         gesture_probs = 1.0 / (1.0 + np.exp(-probabilities))
                         probabilities = np.column_stack([1 - gesture_probs, gesture_probs])
-        except:
-            raise RuntimeError("Prediction failed. Check model and input features.")
+        except Exception as e:
+            raise RuntimeError(f"Prediction failed. Check model and input features. ({e})") from e
                 
         if probabilities.ndim == 1:
             probabilities = probabilities.reshape(1, -1)
