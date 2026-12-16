@@ -21,7 +21,6 @@ from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
 from envisionhgdetector.utils import get_prediction, create_segments, open_video
 from .lightgbm_utils import expand_predictions_to_frames
 from ..model_template import ModelTemplate
-from ...features.engineered import extract_engineered
 from ...features.frame_features import extract_world
 from ...mediapipe_processing import HolisticProcessor, holistic
 
@@ -42,10 +41,10 @@ class LightGBMGestureModel(ModelTemplate):
         self.mp_holistic = holistic
         # Backward compatibility aliases
         self.key_joints_buffer = self.landmarks_buffer  # Alias for old code
-        self.left_fingers_buffer = deque(maxlen=self.config.window_size)  # Dummy for old code
-        self.right_fingers_buffer = deque(maxlen=self.config.window_size)  # Dummy for old code
+        self.left_fingers_buffer = deque(maxlen=self.window_size)  # Dummy for old code
+        self.right_fingers_buffer = deque(maxlen=self.window_size)  # Dummy for old code
         self.includes_fingers = True  # Always true for Config 13
-        self.expected_features = self.config.n_features  # Alias
+        self.expected_features = self.n_features  # Alias
         
         # Confidence threshold
         # TODO check -- is this lgbm threshold or smth else?
@@ -61,10 +60,9 @@ class LightGBMGestureModel(ModelTemplate):
             self.model = model_data['model']
             self.scaler = model_data['scaler']
             self.label_encoder = model_data['label_encoder']
-            self.window_size = int(model_data.get('window_size', self.config.window_size))
-            if self.window_size < 1:
-                raise ValueError("Model window_size must be a positive integer.")
-            self.n_features = model_data.get('n_features', self.config.n_features)
+            self.window_size = self.config.window_length
+            self.n_features = self.config.feature_set.width
+            self._check_model_matches_config(model_data)
             
             # IMPORTANT: Use label_encoder.classes_ for correct label order
             # LabelEncoder sorts alphabetically, so classes_ = ['Gesture', 'NoGesture']
@@ -86,6 +84,21 @@ class LightGBMGestureModel(ModelTemplate):
         except Exception as e:
             raise RuntimeError(f"Failed to load LightGBM model from {model_path}: {str(e)}")
     
+    def _check_model_matches_config(self, model_data: Dict[str, Any]) -> None:
+        """Raise an error if the model was trained with other features than the config describes."""
+        trained_window = model_data.get('window_size', self.window_size)
+        if trained_window != self.window_size:
+            raise ValueError(
+                f"the model was trained with windows of {trained_window} frames, "
+                f"but the config has window_length {self.window_size}."
+            )
+        trained_features = self.scaler.n_features_in_
+        if trained_features != self.n_features:
+            raise ValueError(
+                f"the model was trained with {trained_features} features, but feature set "
+                f"{self.config.feature_set.name!r} has {self.n_features}."
+            )
+
     def extract_world_landmarks(
         self,
         frame: np.ndarray,
@@ -191,7 +204,7 @@ class LightGBMGestureModel(ModelTemplate):
         
         # Extract features from sequence
         sequence = np.array(list(self.landmarks_buffer))
-        features = extract_engineered(sequence, self.window_size, stride=1)[0]
+        features = self.config.feature_set.extract(sequence, self.window_size, stride=1)[0]
         
         return features
 
@@ -216,7 +229,7 @@ class LightGBMGestureModel(ModelTemplate):
         
         # Extract features from sequence
         sequence = np.array(list(self.landmarks_buffer))
-        features = extract_engineered(sequence, self.window_size, stride=1)[0]
+        features = self.config.feature_set.extract(sequence, self.window_size, stride=1)[0]
         
         return features
     
@@ -377,7 +390,7 @@ class LightGBMGestureModel(ModelTemplate):
         sampled_frames = (total_frames + stride - 1) // stride
         if total_frames > 0 and sampled_frames < self.window_size:
             print(f"Video contains {sampled_frames} sampled frames; this model requires {self.window_size}. No predictions generated.")
-            return pd.DataFrame(), {"error": "Video too short for model window size"}, pd.DataFrame(), np.empty((0, 100), dtype=np.float32), []
+            return pd.DataFrame(), {"error": "Video too short for model window size"}, pd.DataFrame(), np.empty((0, self.n_features), dtype=np.float32), []
         
         predictions = []
         frame_number = 0

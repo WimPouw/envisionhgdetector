@@ -2,11 +2,11 @@
 
 data:
   npz_path: data\world_landmarks_v1.npz
-  dataset_name: world
-  num_landmarks: 23
-  num_features: 92
-  seq_length: 25
   class_labels: [NoGesture, Gesture]
+
+features:
+  set: world
+  window_length: 25
 
 model:
   conv_filters: [16, 32, 64]

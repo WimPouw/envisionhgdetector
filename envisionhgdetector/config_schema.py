@@ -1,6 +1,6 @@
 """Configuration for training and inference.
 
-A config file (YAML) has the sections data, model, training and validation. Two
+A config file (YAML) has the sections data, features, model, training and validation. Two
 sections are optional: sweep (the W&B search space) and provenance (where the file
 comes from: machine, versions, run). Training and inference read it with the same
 classes. The files are the only place for values: fields have no defaults here, so
@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 import yaml
+
+from .features.registry import get_feature_set
 
 
 # ============================================================================
@@ -45,7 +47,7 @@ def _build_section(section_class: type, values: Any, where: str):
 class _ConfigFile:
     """Reading, writing and sweep values, shared by CNNConfig and LGBMConfig."""
 
-    SECTIONS = ("data", "model", "training", "validation")
+    SECTIONS = ("data", "features", "model", "training", "validation")
     OPTIONAL_SECTIONS = ("sweep", "provenance")
 
     @classmethod
@@ -102,6 +104,27 @@ class _ConfigFile:
 
 
 @dataclass
+class DataConfig:
+    """The training data."""
+
+    npz_path: str
+    class_labels: Tuple[str, ...]
+
+
+@dataclass
+class FeaturesConfig:
+    """What the model receives as input. Training and inference both use these values."""
+
+    set: str  # name of a feature set in features/registry.py; it also decides the number of features
+    window_length: int  # frames per window
+
+    def __post_init__(self):
+        get_feature_set(self.set)  # raises an error if it is unknown or cannot be used
+        if not isinstance(self.window_length, int) or self.window_length < 1:
+            raise ValueError(f"window_length must be a positive whole number, got {self.window_length!r}.")
+
+
+@dataclass
 class ValidationConfig:
     """Cross-validation settings. Folds never share a speaker."""
 
@@ -111,18 +134,6 @@ class ValidationConfig:
 # ============================================================================
 # CNN
 # ============================================================================
-
-@dataclass
-class CNNDataConfig:
-    """Data settings of the CNN."""
-
-    npz_path: str
-    dataset_name: str  # feature set: "world", "basic" or "extended"
-    num_landmarks: int
-    num_features: int
-    seq_length: int
-    class_labels: Tuple[str, ...]
-
 
 @dataclass
 class CNNModelConfig:
@@ -157,7 +168,8 @@ class CNNTrainingConfig:
 class CNNConfig(_ConfigFile):
     """Complete CNN config file."""
 
-    data: CNNDataConfig
+    data: DataConfig
+    features: FeaturesConfig
     model: CNNModelConfig
     training: CNNTrainingConfig
     validation: ValidationConfig
@@ -168,18 +180,6 @@ class CNNConfig(_ConfigFile):
 # ============================================================================
 # LIGHTGBM
 # ============================================================================
-
-@dataclass
-class LGBMDataConfig:
-    """Data settings of LightGBM."""
-
-    npz_path: str
-    num_landmarks: int
-    num_features: int
-    class_labels: Tuple[str, ...]
-    window_size: int
-    stride: int
-
 
 @dataclass
 class LGBMModelConfig:
@@ -226,6 +226,7 @@ class LGBMModelConfig:
 class LGBMTrainingConfig:
     """Training settings of LightGBM."""
 
+    window_stride: int  # step between training windows; inference uses every window
     early_stopping_rounds: Optional[int]
     seed: int
 
@@ -234,7 +235,8 @@ class LGBMTrainingConfig:
 class LGBMConfig(_ConfigFile):
     """Complete LightGBM config file."""
 
-    data: LGBMDataConfig
+    data: DataConfig
+    features: FeaturesConfig
     model: LGBMModelConfig
     training: LGBMTrainingConfig
     validation: ValidationConfig
@@ -279,9 +281,12 @@ class CNN_B_Config:
         self.weights_path = weights_path
         self.thresholds = thresholds
 
-        self.seq_length = config.data.seq_length
-        self.num_features = config.data.num_features
-        self.dataset_name = config.data.dataset_name
+        self.feature_set = get_feature_set(config.features.set)
+        self.window_length = config.features.window_length
+        if self.feature_set.per_window:
+            raise ValueError(
+                f"Feature set {self.feature_set.name!r} has one row per window; the CNN needs one row per frame."
+            )
 
         self.conv_filters = config.model.conv_filters
         self.conv_kernel_size = config.model.conv_kernel_size
@@ -306,8 +311,12 @@ class LIGHTGBM_Config:
         self.weights_path = weights_path
         self.thresholds = thresholds
 
-        self.window_size = config.data.window_size
-        self.n_features = config.data.num_features
+        self.feature_set = get_feature_set(config.features.set)
+        self.window_length = config.features.window_length
+        if not self.feature_set.per_window:
+            raise ValueError(
+                f"Feature set {self.feature_set.name!r} has one row per frame; LightGBM needs one row per window."
+            )
         self.gesture_labels = config.data.class_labels
 
         self.min_detection_confidence = thresholds.mediapipe_min_detection_confidence

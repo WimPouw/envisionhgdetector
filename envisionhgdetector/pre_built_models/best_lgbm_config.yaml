@@ -2,11 +2,11 @@
 
 data:
   npz_path: data\world_landmarks_v1.npz
-  num_landmarks: 23
-  num_features: 92
   class_labels: [NoGesture, Gesture]
-  window_size: 5
-  stride: 2
+
+features:
+  set: engineered
+  window_length: 5
 
 model:
   num_leaves: 47
@@ -25,6 +25,7 @@ model:
   metric: multi_logloss
 
 training:
+  window_stride: 2
   early_stopping_rounds: 100
   seed: 42
 

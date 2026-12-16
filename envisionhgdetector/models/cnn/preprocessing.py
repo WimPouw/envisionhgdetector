@@ -7,7 +7,7 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 from tqdm import tqdm
-from ...features.registry import get_feature_set
+from ...features.registry import FeatureSet
 from ...mediapipe_processing import HolisticProcessor, holistic
 from ...utils import open_video
 
@@ -26,7 +26,7 @@ class VideoSegment(Enum):
 
 def video_to_landmarks(
     video_path: str | Path,
-    feature_set: str,
+    feature_set: FeatureSet,
     max_num_frames: Optional[int] = None,
     video_segment: VideoSegment = VideoSegment.BEGINNING,
     end_padding: bool = True,
@@ -38,7 +38,7 @@ def video_to_landmarks(
     
     Args:
         video_path: Path to video file
-        feature_set: Name of a feature set with one row per frame, e.g. "world"
+        feature_set: A feature set with one row per frame
         max_num_frames: Maximum frames to process
         video_segment: Which part of video to process
         end_padding: Pad output to max_num_frames if needed
@@ -47,8 +47,6 @@ def video_to_landmarks(
     Returns:
         Tuple of (features_list, timestamps, frame_indices)
     """
-    extract = get_feature_set(feature_set).extract
-
     assert video_segment in VideoSegment
 
     valid_frame_count = 0
@@ -86,7 +84,7 @@ def video_to_landmarks(
 
             h, w, _ = bgr_frame.shape
 
-            features = extract(results, w, h)
+            features = feature_set.extract(results, w, h)
 
             if features is not None:
                 if drop_consecutive_duplicates and prev_features and np.array_equal(
@@ -135,17 +133,13 @@ def video_to_landmarks(
 class VideoProcessor:
     """Handles video processing and feature extraction."""
     
-    def __init__(self, seq_length: int, feature_set: str):
+    def __init__(self, feature_set: FeatureSet):
         """
         Initialize processor.
         
         Args:
-            seq_length: Window size for sequences
-            feature_set: Name of a feature set with one row per frame, e.g. "world"
+            feature_set: A feature set with one row per frame
         """
-        if get_feature_set(feature_set).per_window:
-            raise ValueError(f"Feature set {feature_set!r} has one row per window; the CNN needs one row per frame.")
-        self.seq_length = seq_length
         self.feature_set = feature_set
         self.mp_holistic = holistic
         

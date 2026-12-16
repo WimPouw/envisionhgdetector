@@ -35,7 +35,7 @@ class GestureModel(ModelTemplate):
         """
         print('THIS IS NEW CNN B CODE')
         self.config = config
-        self.video_processor = VideoProcessor(seq_length=config.seq_length, feature_set=config.dataset_name)
+        self.video_processor = VideoProcessor(feature_set=config.feature_set)
         self.model = make_model(config=config)
     
     def predict(self, features: np.ndarray) -> np.ndarray:
@@ -43,7 +43,7 @@ class GestureModel(ModelTemplate):
         Run inference on input features.
         
         Args:
-            features: Input features of shape (batch_size, seq_length, num_features)
+            features: Input features of shape (batch_size, window_length, n_features)
             
         Returns:
             Model predictions of shape (batch_size, 1), containing
@@ -88,7 +88,7 @@ class GestureModel(ModelTemplate):
         Behaviorally, this is per-feature-frame majority voting, not per-original-video-frame prediction. Frames that are not represented in features cannot be recovered by this method alone.
         '''
         """Predict one binary label for every extracted feature frame."""
-        windows = create_windows(features, self.config.seq_length, stride)
+        windows = create_windows(features, self.config.window_length, stride)
         if len(windows) == 0:
             return pd.DataFrame()
 
@@ -100,7 +100,7 @@ class GestureModel(ModelTemplate):
 
         for window_index, gesture_probability in enumerate(window_predictions):
             start = window_index * stride
-            end = start + self.config.seq_length
+            end = start + self.config.window_length
             gesture_probability = float(gesture_probability)
             no_gesture_probability = 1 - gesture_probability
             move_probability = 0.0  # CNN-B does not predict move probability

@@ -83,7 +83,7 @@ def make_model(config: CNN_B_Config) -> Model:
     Returns:
         Compiled Keras Model
     """
-    inputs = layers.Input(shape=(config.seq_length, config.num_features), name="input")
+    inputs = layers.Input(shape=(config.window_length, config.feature_set.width), name="input")
     
     # ========================================================================
     # PREPROCESSING
