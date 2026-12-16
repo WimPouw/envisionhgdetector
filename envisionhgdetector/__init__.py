@@ -3,7 +3,7 @@ EnvisionHGDetector: Hand Gesture Detection Package
 Supports CNN, LightGBM, and Combined models for gesture detection.
 """
 
-from .models.cnn.model_cnn_b import GestureModel as BinaryGestureModel
+from .models.cnn.model_cnn_b import CNNGestureModel
 from .models.lightgbm.model_lightgbm import LightGBMGestureModel
 
 from .detectors.detector import GestureDetector
@@ -24,7 +24,7 @@ __all__ = [
     "CombinedGestureDetector",
     
     # Individual models
-    "BinaryGestureModel",     # Binary CNN model
+    "CNNGestureModel",        # CNN model
     "LightGBMGestureModel",   # LightGBM model
 
     # Video labeling

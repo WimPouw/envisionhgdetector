@@ -36,7 +36,6 @@ class LightGBMGestureModel(ModelTemplate):
     
     def __init__(self, config: LIGHTGBM_Config):
         """Initialize LightGBM model with configuration."""
-        print('THIS IS NEW LIGHTGBM CODE')
         self.config = config
 
         self.load_model(config.weights_path)

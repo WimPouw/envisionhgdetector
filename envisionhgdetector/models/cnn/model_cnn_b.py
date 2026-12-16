@@ -19,7 +19,7 @@ from .preprocessing import VideoProcessor
 from ..model_template import ModelTemplate
 from ...features.windowing import create_windows
 
-class GestureModel(ModelTemplate):
+class CNNGestureModel(ModelTemplate):
     """
     Wrapper class for the gesture detection model.
     Handles model loading and inference.
@@ -31,7 +31,6 @@ class GestureModel(ModelTemplate):
         Args:
             config: CNN_B_Config
         """
-        print('THIS IS NEW CNN B CODE')
         self.config = config
         self.video_processor = VideoProcessor(feature_set=config.feature_set)
         self.model = build_cnn(config.window_length, config.feature_set.width, config.model)

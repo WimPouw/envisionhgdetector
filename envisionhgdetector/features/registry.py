@@ -24,7 +24,7 @@ class FeatureSet:
     per_window is False for functions called as extract(results, width, height), which return
     the values of one frame, and True for extract(video, window_length, stride), which returns
     one row per window. A feature set with a known problem cannot be selected.
-
+    Note:
     Raise version whenever the values of a feature set change. Models store it, so a model
     trained on other values is not used by accident.
     """

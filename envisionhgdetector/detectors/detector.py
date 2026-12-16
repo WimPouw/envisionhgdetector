@@ -8,7 +8,7 @@ from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.default_config import load_model_config
 from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames
 from envisionhgdetector.utils import create_elan_file, return_path
-from envisionhgdetector import BinaryGestureModel, LightGBMGestureModel
+from envisionhgdetector import CNNGestureModel, LightGBMGestureModel
 
 
 # suppress warnings
@@ -44,14 +44,14 @@ class GestureDetector():
         self.config = load_model_config(self.model_type, self.thresholds, config_path, weights_path)
 
         MODEL_CLASS_MAPPING = {
-            ModelNames.CNN_B: BinaryGestureModel,
+            ModelNames.CNN_B: CNNGestureModel,
             ModelNames.LIGHTGBM: LightGBMGestureModel
         }   
         self.model = MODEL_CLASS_MAPPING[self.model_type](self.config)
         print(f"Initialized {self.model_type} gesture detector")
                 
     def predict_video(self, video_path: str | Path, stride: int = 1) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
-        return self.model.predict_video(video_path, stride)  # Call the appropriate model's predict_video method
+        return self.model.predict_video(video_path, stride)
 
     def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float) -> pd.DataFrame:
         return self.model.predict_video_from_landmarks(landmarks_per_frame, fps)
