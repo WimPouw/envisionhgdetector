@@ -6,17 +6,15 @@ Architecture matches best performing config from hyperparameter search.
 Best model: World landmarks (92 features) with residual CNN blocks.
 """
 
-import tensorflow as tf
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from typing import Tuple, Dict, List
-from tensorflow.keras import layers, regularizers
 
 from envisionhgdetector.utils import get_prediction, create_segments, get_video_fps 
 from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
-from .cnn_utils import make_model
+from .cnn_utils import build_cnn
 from .preprocessing import VideoProcessor
 from ..model_template import ModelTemplate
 from ...features.windowing import create_windows
@@ -36,7 +34,20 @@ class GestureModel(ModelTemplate):
         print('THIS IS NEW CNN B CODE')
         self.config = config
         self.video_processor = VideoProcessor(feature_set=config.feature_set)
-        self.model = make_model(config=config)
+        self.model = build_cnn(config.window_length, config.feature_set.width, config.model)
+        self.load_weights(config.weights_path)
+
+    def load_weights(self, weights_path: Path) -> None:
+        """Load trained weights into the model."""
+        try:
+            self.model.load_weights(weights_path)
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to load CNN weights from {weights_path}: {e}. The weights must be trained with the model and "
+                f"features sections of the config (feature set {self.config.feature_set.name!r}, "
+                f"preprocessing {self.config.model.preprocessing!r})."
+            ) from e
+        print(f"✓ Loaded weights from {weights_path}")
     
     def predict(self, features: np.ndarray) -> np.ndarray:
         """
@@ -51,37 +62,6 @@ class GestureModel(ModelTemplate):
         """
         return self.model.predict(features, verbose=0)
     
-    def predict_classes(self, features: np.ndarray, motion_threshold: float) -> np.ndarray:
-        """
-        Predict class labels.
-        
-        Args:
-            features: Input features
-            motion_threshold: Threshold for motion detection
-            
-        Returns:
-            Array of class indices: 0=NoGesture, 1=Gesture
-        """
-        classes, _ = self.predict_with_confidence(features, motion_threshold)
-        return classes
-
-    def predict_with_confidence(self, features: np.ndarray, motion_threshold: float) -> Tuple[np.ndarray, np.ndarray]:
-        """
-        Predict classes with confidence scores.
-        
-        Args:
-            features: Input features
-            motion_threshold: Threshold for motion detection
-            
-        Returns:
-            Tuple of (class_indices, confidence_scores)
-        """
-        preds = self.predict(features)
-        classes = (preds[:, 0] > motion_threshold).astype(np.int64)
-        # condition, if true, else
-        confidence = np.where(classes == 1, preds[:, 0], 1.0 - preds[:, 0])
-        return classes, confidence
-
     def predict_video_from_landmarks(self, features: np.ndarray, fps:float, stride: int = 1) -> pd.DataFrame:
         # TODO
         '''
@@ -198,24 +178,3 @@ class GestureModel(ModelTemplate):
         }
 
         return results_df, stats, segments, features, timestamps
-    
-    
-# ============================================================================
-# CUSTOM LOSS AND METRICS (for training/evaluation)
-# ============================================================================
-
-def hierarchical_loss(y_true, y_pred):
-    """
-    Binary cross-entropy for scalar labels: 0=NoGesture, 1=Gesture.
-    """
-    return tf.keras.losses.BinaryCrossentropy(
-        label_smoothing=0.05,
-        reduction=tf.keras.losses.Reduction.NONE
-    )(y_true, y_pred)
-
-
-def custom_accuracy(y_true, y_pred):
-    """
-    Custom accuracy metric matching training.
-    """
-    return tf.keras.metrics.binary_accuracy(y_true, y_pred)

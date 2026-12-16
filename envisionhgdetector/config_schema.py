@@ -146,8 +146,12 @@ class CNNModelConfig:
     dropout_rate: float
     spatial_dropout_rate: float
     l2_weight: float
-    preprocessing: str  # "basic" or "enhanced"; not used yet, the model is always built with "basic"
+    preprocessing: str  # "basic" or "enhanced", see the layers in models/cnn/cnn_utils.py
     noise_stddev: float
+
+    def __post_init__(self):
+        if self.preprocessing not in ("basic", "enhanced"):
+            raise ValueError(f"preprocessing must be 'basic' or 'enhanced', got {self.preprocessing!r}.")
 
 
 @dataclass
@@ -288,20 +292,7 @@ class CNN_B_Config:
                 f"Feature set {self.feature_set.name!r} has one row per window; the CNN needs one row per frame."
             )
 
-        self.conv_filters = config.model.conv_filters
-        self.conv_kernel_size = config.model.conv_kernel_size
-        self.pool_size = config.model.pool_size
-        self.dense_units = config.model.dense_units
-        self.dropout_rate = config.model.dropout_rate
-        self.l2_weight = config.model.l2_weight
-        self.preprocessing = config.model.preprocessing
-        self.noise_stddev = config.model.noise_stddev
-        self.spatial_dropout_rate = config.model.spatial_dropout_rate
-
-        # used only by EnhancedPreprocessing
-        self.jitter_sigma = 0.001
-        self.scale_range = (0.995, 1.005)
-        self.drop_prob = 0.01
+        self.model = config.model
 
 
 class LIGHTGBM_Config:

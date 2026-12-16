@@ -1,14 +1,15 @@
+"""The CNN architecture, shared by training and inference."""
+
 import tensorflow as tf
 from tensorflow.keras import layers, regularizers, Model
-from envisionhgdetector.config_schema import CNN_B_Config
+from envisionhgdetector.config_schema import CNNModelConfig
 
 class BasicPreprocessing(layers.Layer):
     """
     Basic preprocessing - adds noise during training.
-    This matches the training script's BasicPreprocessing.
     """
     def __init__(self, noise_stddev: float, **kwargs):
-        super(BasicPreprocessing, self).__init__(**kwargs)
+        super().__init__(**kwargs)
         self.noise_stddev = noise_stddev
         
     def call(self, inputs, training=None):
@@ -22,16 +23,25 @@ class BasicPreprocessing(layers.Layer):
             inputs = inputs + noise
         return inputs
 
+    def get_config(self):
+        """Needed to save the whole model."""
+        return {**super().get_config(), "noise_stddev": self.noise_stddev}
+
 class EnhancedPreprocessing(layers.Layer):
     """
     Enhanced preprocessing with derivatives and augmentation.
+
+    Centers each window, adds the first and second differences between frames (three times
+    as many features) and normalizes every frame. Noise, scaling and frame drop are only
+    applied during training. No model has been trained with it yet.
     """
-    def __init__(self, config: CNN_B_Config, **kwargs):
-        super(EnhancedPreprocessing, self).__init__(**kwargs)
-        self.noise_stddev = config.noise_stddev
-        self.jitter_sigma = config.jitter_sigma
-        self.scale_range = config.scale_range
-        self.drop_prob = config.drop_prob
+    # Fixed, not part of the config
+    SCALE_RANGE = (0.995, 1.005)
+    FRAME_DROP_PROBABILITY = 0.01
+
+    def __init__(self, noise_stddev: float, **kwargs):
+        super().__init__(**kwargs)
+        self.noise_stddev = noise_stddev
 
     def call(self, inputs, training=None):
         x = inputs
@@ -54,11 +64,11 @@ class EnhancedPreprocessing(layers.Layer):
             x = x + tf.random.normal(tf.shape(x), stddev=self.noise_stddev)
             
             # Random scaling
-            scale = tf.random.uniform([], self.scale_range[0], self.scale_range[1])
+            scale = tf.random.uniform([], self.SCALE_RANGE[0], self.SCALE_RANGE[1])
             x = x * scale
             
             # Random frame drop
-            mask = tf.cast(tf.random.uniform(tf.shape(x)[:2]) > self.drop_prob, x.dtype)
+            mask = tf.cast(tf.random.uniform(tf.shape(x)[:2]) > self.FRAME_DROP_PROBABILITY, x.dtype)
             x = x * mask[:, :, tf.newaxis]
         
         # Normalize
@@ -68,32 +78,30 @@ class EnhancedPreprocessing(layers.Layer):
         
         return x
 
-def make_model(config: CNN_B_Config) -> Model:
+    def get_config(self):
+        """Needed to save the whole model."""
+        return {**super().get_config(), "noise_stddev": self.noise_stddev}
+
+PREPROCESSING_LAYERS = {"basic": BasicPreprocessing, "enhanced": EnhancedPreprocessing}
+
+def build_cnn(window_length: int, n_features: int, config: CNNModelConfig) -> Model:
     """
-    Create the gesture detection CNN model with residual blocks.
+    Create the gesture detection CNN with residual blocks, without trained weights.
     
-    Architecture matches best config from hyperparameter search:
     - Residual convolutional blocks with skip connections
     - Global average + max pooling
     - Binary sigmoid output (0: NoGesture, 1: Gesture)
     
     Args:
-        config: CNN_B_Config object containing model parameters.
+        window_length: Number of frames per window.
+        n_features: Number of features per frame.
+        config: The model section of the config file.
     
     Returns:
-        Compiled Keras Model
+        Keras Model, not compiled
     """
-    inputs = layers.Input(shape=(config.window_length, config.feature_set.width), name="input")
-    
-    # ========================================================================
-    # PREPROCESSING
-    # ========================================================================
-    # if config.preprocessing == "enhanced":
-    #     x = EnhancedPreprocessing(config)(inputs)
-    # else:
-    #     x = BasicPreprocessing(config.noise_stddev)(inputs)
-    # TODO -- training only has basic -- fix that -- then fix this
-    x = BasicPreprocessing(config.noise_stddev)(inputs)  # Using basic preprocessing for now
+    inputs = layers.Input(shape=(window_length, n_features), name="input")
+    x = PREPROCESSING_LAYERS[config.preprocessing](config.noise_stddev)(inputs)
     
     # ========================================================================
     # RESIDUAL CONVOLUTIONAL BLOCKS
@@ -152,15 +160,4 @@ def make_model(config: CNN_B_Config) -> Model:
 
     outputs = layers.Dense(1, activation="sigmoid", name="output")(x)
     
-    model = Model(inputs, outputs)
-    
-    # Load weights if provided
-    if config.weights_path:
-        try:
-            model.load_weights(config.weights_path)
-            print(f"✓ Loaded weights from {config.weights_path}")
-        except Exception as e:
-            raise RuntimeError(f"Failed to load model weights from {config.weights_path}: {str(e)}")
-    
-    return model
-
+    return Model(inputs, outputs)

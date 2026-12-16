@@ -16,9 +16,9 @@ model:
   dropout_rate: 0.3703989069749887
   spatial_dropout_rate: 0.1
   l2_weight: 0.0002821872523770295
-  # Known error, kept as a record: the sweep chose "enhanced", but the training code
-  # ignored this field and always used "basic". The shipped model was trained with "basic".
-  preprocessing: enhanced
+  # This was "enhanced" before, as chosen by the sweep, but the old training code did not use
+  # this setting and always trained with "basic". The code now uses it, so it must be "basic".
+  preprocessing: basic
   noise_stddev: 0.025
 
 training:
