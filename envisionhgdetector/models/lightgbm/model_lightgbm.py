@@ -16,7 +16,8 @@ import os
 from typing import Optional, List, Dict, Any, Tuple
 from collections import deque
 from tqdm import tqdm
-from envisionhgdetector.state import LIGHTGBM_Config, Row, Labels, ModelNames, PredictionColumns
+from envisionhgdetector.config_schema import LIGHTGBM_Config
+from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
 from envisionhgdetector.utils import get_prediction, create_segments, open_video
 from .lightgbm_utils import expand_predictions_to_frames
 from ..model_template import ModelTemplate

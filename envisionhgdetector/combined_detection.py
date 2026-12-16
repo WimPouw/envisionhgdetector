@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from envisionhgdetector import GestureDetector
-from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys, Thresholds
+from envisionhgdetector.config_schema import Thresholds
+from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys
 from envisionhgdetector.utils import create_elan_file, create_segments, return_path
 
 # TODO - create elan checks if model column exists and creates separate tiers for each model (CNN, LightGBM)
@@ -26,10 +27,10 @@ class CombinedGestureDetector:
     def __init__(self,
         cnn_weight: float = 0.5,
         lgbm_weight: float = 0.5,      
-        cnn_config_path: Optional[Path] = None,
-        lightgbm_config_path: Optional[Path] = None,
-        cnn_weights_path: Optional[Path] = None,
-        lightgbm_weights_path: Optional[Path] = None,
+        cnn_config_path: Optional[str | Path] = None,
+        lightgbm_config_path: Optional[str | Path] = None,
+        cnn_weights_path: Optional[str | Path] = None,
+        lightgbm_weights_path: Optional[str | Path] = None,
         cnn_thresholds: Optional[Thresholds] = None,
         lightgbm_thresholds: Optional[Thresholds] = None
         ):

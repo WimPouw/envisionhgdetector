@@ -2,7 +2,7 @@ import numpy as np
 import tensorflow as tf
 from typing import List
 from tensorflow.keras import layers, regularizers, Model
-from envisionhgdetector.state import CNN_B_Config
+from envisionhgdetector.config_schema import CNN_B_Config
 
 class BasicPreprocessing(layers.Layer):
     """

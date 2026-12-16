@@ -13,7 +13,8 @@ from typing import Tuple, Dict, List
 from tensorflow.keras import layers, regularizers
 
 from envisionhgdetector.utils import get_prediction, create_segments, get_video_fps 
-from envisionhgdetector.state import PredictionColumns, Row, Labels, CNN_B_Config, ModelNames
+from envisionhgdetector.config_schema import CNN_B_Config
+from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
 from .cnn_utils import make_model, create_windows
 from .preprocessing import VideoProcessor
 from ..model_template import ModelTemplate

@@ -10,7 +10,8 @@ import glob
 import os
 import sys
 
-from envisionhgdetector.state import ModelNames, Thresholds, VALID_MODEL_NAMES, Labels
+from envisionhgdetector.config_schema import Thresholds
+from envisionhgdetector.state import ModelNames, VALID_MODEL_NAMES, Labels
 from envisionhgdetector.utils import valid_float
 from envisionhgdetector import (
     CombinedGestureDetector,

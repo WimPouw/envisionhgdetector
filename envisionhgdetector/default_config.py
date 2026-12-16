@@ -1,58 +1,42 @@
-import yaml
-from typing import Literal
 from pathlib import Path
+from typing import Optional
 
-from .state import CNN_B_Config, LIGHTGBM_Config, Thresholds
+from .config_schema import CNN_B_Config, CNNConfig, LGBMConfig, LIGHTGBM_Config, Thresholds
+from .state import ModelNames
 
-class DefaultConfig:
-    def __init__(self, model_name: Literal["cnn_b", "lightgbm"], thresholds: dict, config_path: Path, weights_path: Path):
-        self.pre_built_models_dir = Path(__file__).parent / "pre_built_models"
-        self.config_path = config_path or self.get_default_config(model_name)
-        self.weights_path = weights_path or self.get_default_weights(model_name)
+PRE_BUILT_MODELS_DIR = Path(__file__).parent / "pre_built_models"
 
-        if not self.config_path.exists():
-            raise FileNotFoundError(f"Config file {self.config_path} does not exist.")
-        if not self.weights_path.exists():
-            raise FileNotFoundError(f"Weights file {self.weights_path} does not exist.")
+DEFAULT_CONFIGS = {
+    ModelNames.CNN_B: "best_cnn_b_config.yaml",
+    ModelNames.LIGHTGBM: "best_lgbm_config.yaml",
+}
+DEFAULT_WEIGHTS = {
+    ModelNames.CNN_B: "best_cnn_b.h5",
+    ModelNames.LIGHTGBM: "best_lightgbm.pkl",
+}
+# class that reads the config file, class the model receives
+CONFIG_CLASSES = {
+    ModelNames.CNN_B: (CNNConfig, CNN_B_Config),
+    ModelNames.LIGHTGBM: (LGBMConfig, LIGHTGBM_Config),
+}
 
-        self.config = self.load_config(model_name, self.weights_path, thresholds)
 
-    def get_default_config(self, model_name: str) -> Path:
-        """Get the default config path based on model name."""
-        default_configs = {
-            "cnn_b":  "best_cnn_b_config.yaml",
-            "lightgbm":  "best_lgbm_config.yaml",
-        }
-        config_path = self.pre_built_models_dir / default_configs.get(model_name)
-        print(f"Using default config path: {config_path}")
-        return config_path
-        
-    def get_default_weights(self, model_name: str) -> Path:
-        """Get the default weights path based on model name."""
-        default_weights = {
-            "cnn_b":  "best_cnn_b.h5",
-            "lightgbm":  "best_lightgbm.pkl",
-        }
-        weights_path = self.pre_built_models_dir / default_weights.get(model_name)
-        print(f"Using default weights path: {weights_path}")
-        return weights_path
+def load_model_config(
+    model_name: str,
+    thresholds: Thresholds,
+    config_path: Optional[str | Path] = None,
+    weights_path: Optional[str | Path] = None,
+) -> CNN_B_Config | LIGHTGBM_Config:
+    """Build the inference config of a model. Without paths, the shipped model is used."""
+    config_path = Path(config_path or PRE_BUILT_MODELS_DIR / DEFAULT_CONFIGS[model_name])
+    weights_path = Path(weights_path or PRE_BUILT_MODELS_DIR / DEFAULT_WEIGHTS[model_name])
+    print(f"Using config path: {config_path}")
+    print(f"Using weights path: {weights_path}")
 
-    def load_config(self, model_name: str, weights_path: Path, thresholds: Thresholds) -> dict:
-        """Load the configuration from the YAML file."""
-        if not self.config_path.exists():
-            raise FileNotFoundError(f"Config file {self.config_path} does not exist.")
-        
-        with open(self.config_path, 'r') as f:
-            config = yaml.safe_load(f)
+    if not config_path.exists():
+        raise FileNotFoundError(f"Config file {config_path} does not exist.")
+    if not weights_path.exists():
+        raise FileNotFoundError(f"Weights file {weights_path} does not exist.")
 
-        model_config = {
-            "cnn_b": CNN_B_Config,
-            "lightgbm": LIGHTGBM_Config,  # Placeholder for future LightGBM config class
-        }
-
-        config = model_config.get(model_name)(config, weights_path, thresholds)
-        return config
-
-    def get_config(self) -> dict:
-        """Return the loaded configuration."""
-        return self.config
+    file_class, model_class = CONFIG_CLASSES[model_name]
+    return model_class(file_class.from_yaml(config_path), weights_path, thresholds)

@@ -6,7 +6,8 @@ import warnings
 from tqdm import tqdm
 from pathlib import Path
 from typing import Optional
-from envisionhgdetector.state import Labels, PredictionColumns, SegmentColumns, Thresholds, color_map
+from envisionhgdetector.config_schema import Thresholds
+from envisionhgdetector.state import Labels, PredictionColumns, SegmentColumns, color_map
 from envisionhgdetector.utils import return_path
 from .helpers import get_label_at_time, get_confidence_window, validate_prediction_times, fix_codex
 

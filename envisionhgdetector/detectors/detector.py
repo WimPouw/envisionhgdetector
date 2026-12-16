@@ -4,8 +4,9 @@ import numpy as np
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from envisionhgdetector.default_config import DefaultConfig
-from envisionhgdetector.state import Thresholds, VALID_MODEL_NAMES, ModelNames
+from envisionhgdetector.config_schema import Thresholds
+from envisionhgdetector.default_config import load_model_config
+from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames
 from envisionhgdetector.utils import create_elan_file, return_path
 from envisionhgdetector import BinaryGestureModel, LightGBMGestureModel
 
@@ -19,8 +20,8 @@ class GestureDetector():
     def __init__(
         self,
         model_type: str,
-        config_path: Optional[Path] = None,
-        weights_path: Optional[Path] = None,
+        config_path: Optional[str | Path] = None,
+        weights_path: Optional[str | Path] = None,
         thresholds: Optional[Thresholds] = None
     ):
         """
@@ -40,7 +41,7 @@ class GestureDetector():
         if self.model_type not in VALID_MODEL_NAMES:
             raise ValueError(f"Unknown model type: {model_type}. Use one of {VALID_MODEL_NAMES}.")
 
-        self.config = DefaultConfig(self.model_type, self.thresholds, config_path, weights_path).get_config()
+        self.config = load_model_config(self.model_type, self.thresholds, config_path, weights_path)
 
         MODEL_CLASS_MAPPING = {
             ModelNames.CNN_B: BinaryGestureModel,

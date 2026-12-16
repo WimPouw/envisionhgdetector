@@ -1,0 +1,314 @@
+"""Configuration for training and inference.
+
+A config file (YAML) has the sections data, model, training and validation. Two
+sections are optional: sweep (the W&B search space) and provenance (where the file
+comes from: machine, versions, run). Training and inference read it with the same
+classes. The files are the only place for values: fields have no defaults here, so
+a missing or misspelled name raises an error.
+"""
+
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+import yaml
+
+
+# ============================================================================
+# READING AND WRITING CONFIG FILES
+# ============================================================================
+
+def _check_names(where: str, names, required: set, optional: set = frozenset()) -> None:
+    """Raise an error that lists the missing and unknown names."""
+    missing = sorted(required - set(names))
+    unknown = sorted(set(names) - required - optional, key=str)
+    if missing or unknown:
+        raise ValueError(f"{where}: missing {missing}, unknown {unknown}.")
+
+
+def _build_section(section_class: type, values: Any, where: str):
+    """Turn one section of the file, e.g. "model", into its class, e.g. CNNModelConfig.
+
+    Raises an error if a field is missing or unknown, e.g. "dropout" instead of
+    "dropout_rate". Lists become tuples, other values are kept as they are. Only the
+    names are checked, not whether a value makes sense.
+    """
+    if not isinstance(values, dict):
+        raise ValueError(f"{where}: expected fields with values, found {values!r}.")
+    _check_names(where, values, required={field.name for field in fields(section_class)})
+    return section_class(**{
+        key: tuple(value) if isinstance(value, list) else value
+        for key, value in values.items()
+    })
+
+
+class _ConfigFile:
+    """Reading, writing and sweep values, shared by CNNConfig and LGBMConfig."""
+
+    SECTIONS = ("data", "model", "training", "validation")
+    OPTIONAL_SECTIONS = ("sweep", "provenance")
+
+    @classmethod
+    def from_yaml(cls, path: str | Path):
+        """Load a config file."""
+        path = Path(path)
+        with path.open() as f:
+            raw = yaml.safe_load(f) or {}
+        if not isinstance(raw, dict):
+            raise ValueError(f"Config file {path} has no sections.")
+        _check_names(
+            f"Sections in config file {path}", raw,
+            required=set(cls.SECTIONS), optional=set(cls.OPTIONAL_SECTIONS),
+        )
+
+        section_classes = {field.name: field.type for field in fields(cls)}
+        sections = {
+            name: _build_section(
+                section_classes[name], raw[name], f"Section '{name}' in config file {path}"
+            )
+            for name in cls.SECTIONS
+        }
+        return cls(**sections, **{name: raw.get(name) for name in cls.OPTIONAL_SECTIONS})
+
+    def to_dict(self) -> Dict[str, Dict[str, Any]]:
+        """Return the settings per section, e.g. {"model": {"dense_units": 128}}.
+
+        Use it for W&B as well: W&B accepts nested configs.
+        """
+        return {
+            name: {
+                key: list(value) if isinstance(value, tuple) else value
+                for key, value in asdict(getattr(self, name)).items()
+            }
+            for name in self.SECTIONS
+        }
+
+    def to_yaml(self, path: str | Path) -> None:
+        """Write a config file that from_yaml can load again."""
+        content: Dict[str, Any] = self.to_dict()
+        for name in self.OPTIONAL_SECTIONS:
+            if getattr(self, name) is not None:
+                content[name] = getattr(self, name)
+        with Path(path).open("w") as f:
+            yaml.safe_dump(content, f, sort_keys=False)
+
+    def apply_sweep_values(self, values: Dict[str, Dict[str, Any]]) -> None:
+        """Replace settings by the values of a W&B sweep run, given per section."""
+        _check_names("Sections in the sweep", values, required=set(), optional=set(self.SECTIONS))
+        for name, section_values in values.items():
+            section = getattr(self, name)
+            updated = {**asdict(section), **section_values}
+            setattr(self, name, _build_section(type(section), updated, f"Section '{name}' in the sweep"))
+
+
+@dataclass
+class ValidationConfig:
+    """Cross-validation settings. Folds never share a speaker."""
+
+    n_folds: int
+
+
+# ============================================================================
+# CNN
+# ============================================================================
+
+@dataclass
+class CNNDataConfig:
+    """Data settings of the CNN."""
+
+    npz_path: str
+    dataset_name: str  # feature set: "world", "basic" or "extended"
+    num_landmarks: int
+    num_features: int
+    seq_length: int
+    class_labels: Tuple[str, ...]
+
+
+@dataclass
+class CNNModelConfig:
+    """Architecture of the CNN."""
+
+    conv_filters: Tuple[int, ...]
+    conv_kernel_size: int
+    pool_size: int
+    dense_units: int
+    dropout_rate: float
+    spatial_dropout_rate: float
+    l2_weight: float
+    preprocessing: str  # "basic" or "enhanced"; not used yet, the model is always built with "basic"
+    noise_stddev: float
+
+
+@dataclass
+class CNNTrainingConfig:
+    """Training settings of the CNN. The optimizer is always Adam."""
+
+    learning_rate: float
+    clipnorm: float
+    batch_size: int
+    steps_per_epoch: int
+    epochs: int
+    early_stopping_patience: Optional[int]
+    label_smoothing: float
+    seed: int
+
+
+@dataclass
+class CNNConfig(_ConfigFile):
+    """Complete CNN config file."""
+
+    data: CNNDataConfig
+    model: CNNModelConfig
+    training: CNNTrainingConfig
+    validation: ValidationConfig
+    sweep: Optional[Dict[str, Any]] = None
+    provenance: Optional[Dict[str, Any]] = None
+
+
+# ============================================================================
+# LIGHTGBM
+# ============================================================================
+
+@dataclass
+class LGBMDataConfig:
+    """Data settings of LightGBM."""
+
+    npz_path: str
+    num_landmarks: int
+    num_features: int
+    class_labels: Tuple[str, ...]
+    window_size: int
+    stride: int
+
+
+@dataclass
+class LGBMModelConfig:
+    """LightGBM parameters."""
+
+    num_leaves: int
+    max_depth: int
+    learning_rate: float
+    n_estimators: int
+    min_data_in_leaf: int
+    feature_fraction: float
+    bagging_fraction: float
+    bagging_freq: int
+    lambda_l1: float
+    lambda_l2: float
+    class_weight_power: float
+    objective: str
+    boosting_type: str
+    metric: str
+
+    def to_lgb_params(self, num_classes: int) -> Dict[str, Any]:
+        """Return the parameters in the form lgb.train expects."""
+        return {
+            "objective": self.objective,
+            "num_class": num_classes,
+            "metric": self.metric,
+            "boosting_type": self.boosting_type,
+            "num_leaves": self.num_leaves,
+            "max_depth": self.max_depth,
+            "learning_rate": self.learning_rate,
+            "min_data_in_leaf": self.min_data_in_leaf,
+            "feature_fraction": self.feature_fraction,
+            "bagging_fraction": self.bagging_fraction,
+            "bagging_freq": self.bagging_freq,
+            "lambda_l1": self.lambda_l1,
+            "lambda_l2": self.lambda_l2,
+            "verbose": -1,
+            "num_threads": -1,
+            "force_col_wise": True,
+        }
+
+
+@dataclass
+class LGBMTrainingConfig:
+    """Training settings of LightGBM."""
+
+    early_stopping_rounds: Optional[int]
+    seed: int
+
+
+@dataclass
+class LGBMConfig(_ConfigFile):
+    """Complete LightGBM config file."""
+
+    data: LGBMDataConfig
+    model: LGBMModelConfig
+    training: LGBMTrainingConfig
+    validation: ValidationConfig
+    sweep: Optional[Dict[str, Any]] = None
+    provenance: Optional[Dict[str, Any]] = None
+
+
+# ============================================================================
+# INFERENCE
+# ============================================================================
+
+def default_if_none(value: Optional[float], default: float = 0.5) -> float:
+    """Return default only when value is None, so an explicit 0.0 is kept."""
+    return default if value is None else value
+
+
+class Thresholds:
+    """Thresholds chosen by the user at inference. They are not part of the config file."""
+
+    def __init__(self,
+        motion_threshold: Optional[float] = None,
+        gesture_threshold: Optional[float] = None,
+        min_gap_s: Optional[float] = None,
+        min_length_s: Optional[float] = None,
+        mediapipe_min_detection_confidence: Optional[float] = None,
+        mediapipe_min_tracking_confidence: Optional[float] = None
+    ):
+        self.motion_threshold = default_if_none(motion_threshold)
+        self.gesture_threshold = default_if_none(gesture_threshold)
+        self.min_gap_s = default_if_none(min_gap_s, 0.3)
+        self.min_length_s = default_if_none(min_length_s)
+
+        # lightgbm specific thresholds
+        self.mediapipe_min_detection_confidence = default_if_none(mediapipe_min_detection_confidence)
+        self.mediapipe_min_tracking_confidence = default_if_none(mediapipe_min_tracking_confidence)
+
+
+class CNN_B_Config:
+    """What the CNN needs at inference: config file values, weights and thresholds."""
+
+    def __init__(self, config: CNNConfig, weights_path: Path, thresholds: Thresholds):
+        self.weights_path = weights_path
+        self.thresholds = thresholds
+
+        self.seq_length = config.data.seq_length
+        self.num_features = config.data.num_features
+        self.dataset_name = config.data.dataset_name
+
+        self.conv_filters = config.model.conv_filters
+        self.conv_kernel_size = config.model.conv_kernel_size
+        self.pool_size = config.model.pool_size
+        self.dense_units = config.model.dense_units
+        self.dropout_rate = config.model.dropout_rate
+        self.l2_weight = config.model.l2_weight
+        self.preprocessing = config.model.preprocessing
+        self.noise_stddev = config.model.noise_stddev
+        self.spatial_dropout_rate = config.model.spatial_dropout_rate
+
+        # used only by EnhancedPreprocessing
+        self.jitter_sigma = 0.001
+        self.scale_range = (0.995, 1.005)
+        self.drop_prob = 0.01
+
+
+class LIGHTGBM_Config:
+    """What LightGBM needs at inference: config file values, weights and thresholds."""
+
+    def __init__(self, config: LGBMConfig, weights_path: Path, thresholds: Thresholds):
+        self.weights_path = weights_path
+        self.thresholds = thresholds
+
+        self.window_size = config.data.window_size
+        self.n_features = config.data.num_features
+        self.gesture_labels = config.data.class_labels
+
+        self.min_detection_confidence = thresholds.mediapipe_min_detection_confidence
+        self.min_tracking_confidence = thresholds.mediapipe_min_tracking_confidence
