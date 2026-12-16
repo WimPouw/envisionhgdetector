@@ -32,7 +32,7 @@ class GestureModel(ModelTemplate):
         """
         print('THIS IS NEW CNN B CODE')
         self.config = config
-        self.model = make_model(config=config, type="binary")
+        self.model = make_model(config=config)
         self.video_processor = VideoProcessor(seq_length=config.seq_length, feature_set=config.dataset_name)
     
     def predict(self, features: np.ndarray) -> np.ndarray:

@@ -1,8 +1,8 @@
 import numpy as np
 import tensorflow as tf
-from typing import List, Literal
+from typing import List
 from tensorflow.keras import layers, regularizers, Model
-from envisionhgdetector.state import CNN_B_Config, CNN_Config
+from envisionhgdetector.state import CNN_B_Config
 
 class BasicPreprocessing(layers.Layer):
     """
@@ -28,7 +28,7 @@ class EnhancedPreprocessing(layers.Layer):
     """
     Enhanced preprocessing with derivatives and augmentation.
     """
-    def __init__(self, config: CNN_B_Config | CNN_Config, **kwargs):
+    def __init__(self, config: CNN_B_Config, **kwargs):
         super(EnhancedPreprocessing, self).__init__(**kwargs)
         self.noise_stddev = config.noise_stddev
         self.jitter_sigma = config.jitter_sigma
@@ -79,19 +79,17 @@ def create_windows(features: List[List[float]], seq_length: int, stride: int) ->
             windows.append(features[i:i + seq_length])
         return np.array(windows)
 
-def make_model(config: CNN_B_Config | CNN_Config, type: Literal["multi", "binary"]) -> Model:
+def make_model(config: CNN_B_Config) -> Model:
     """
     Create the gesture detection CNN model with residual blocks.
     
     Architecture matches best config from hyperparameter search:
     - Residual convolutional blocks with skip connections
     - Global average + max pooling
-    - Binary sigmoid output (0: NoGesture, 1: Gesture) OR
-    - Multi-class output (0: NoGesture, 1: Gesture, 2: Move) with hierarchical structure
+    - Binary sigmoid output (0: NoGesture, 1: Gesture)
     
     Args:
-        config: CNN_B_Config or CNN_Config object containing model parameters.
-        type: Type of output (binary or multi-class).
+        config: CNN_B_Config object containing model parameters.
     
     Returns:
         Compiled Keras Model
@@ -163,22 +161,7 @@ def make_model(config: CNN_B_Config | CNN_Config, type: Literal["multi", "binary
     # BINARY OUTPUT
     # ========================================================================
 
-    if type == "multi": # hierarchical output
-        has_motion = layers.Dense(1, activation="sigmoid", name="has_motion")(x)
-            
-        # gesture_probs: softmax over motion types (Gesture, Move)
-        if not hasattr(config, 'gesture_labels'):
-            raise ValueError("Config object must have 'gesture_labels' attribute for multi-class output.")
-        gesture_probs = layers.Dense(
-            len(config.gesture_labels),
-            activation="softmax", 
-            name="gesture_probs"
-        )(x)
-        outputs = layers.Concatenate(name="output")([has_motion, gesture_probs])
-    elif type == "binary":
-        outputs = layers.Dense(1, activation="sigmoid", name="output")(x)
-    else:
-        raise ValueError(f"Unknown model type: {type}. Use 'multi' or 'binary'.")
+    outputs = layers.Dense(1, activation="sigmoid", name="output")(x)
     
     model = Model(inputs, outputs)
     

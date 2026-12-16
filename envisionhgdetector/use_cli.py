@@ -68,8 +68,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         choices=VALID_MODEL_NAMES,
-        default=ModelNames.CNN,
-        help="Model used by the default detector (default: cnn).",
+        default=ModelNames.CNN_B,
+        help="Model used by the default detector (default: cnn_b).",
     )
     parser.add_argument("--config")
     parser.add_argument("--weights")

@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.default_config import DefaultConfig
 from envisionhgdetector.state import Thresholds, VALID_MODEL_NAMES, ModelNames
 from envisionhgdetector.utils import create_elan_file, return_path
-from envisionhgdetector import GestureModel, BinaryGestureModel, LightGBMGestureModel
+from envisionhgdetector import BinaryGestureModel, LightGBMGestureModel
 
 
 # suppress warnings
@@ -27,7 +27,7 @@ class GestureDetector():
         Initialize detector with model type selection.
         
         Args:
-            model_type: "cnn", "cnn_b", "lightgbm"
+            model_type: "cnn_b" or "lightgbm"
             config_path: Optional path to model config file
             weights_path: Optional path to model weights file
             thresholds: Optional Thresholds object for model thresholds
@@ -43,7 +43,6 @@ class GestureDetector():
         self.config = DefaultConfig(self.model_type, self.thresholds, config_path, weights_path).get_config()
 
         MODEL_CLASS_MAPPING = {
-            ModelNames.CNN: GestureModel,
             ModelNames.CNN_B: BinaryGestureModel,
             ModelNames.LIGHTGBM: LightGBMGestureModel
         }   

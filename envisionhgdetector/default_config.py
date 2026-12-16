@@ -2,13 +2,10 @@ import yaml
 from typing import Literal
 from pathlib import Path
 
-from .state import CNN_B_Config, LIGHTGBM_Config, ModelNames, Thresholds
+from .state import CNN_B_Config, LIGHTGBM_Config, Thresholds
 
 class DefaultConfig:
-    def __init__(self, model_name: Literal["cnn_b", "cnn", "lightgbm"], thresholds: dict, config_path: Path, weights_path: Path):
-        if model_name == ModelNames.CNN:
-            raise NotImplementedError("The 'cnn' model is not implemented yet. Please use 'cnn_b' or 'lightgbm'.")
-        
+    def __init__(self, model_name: Literal["cnn_b", "lightgbm"], thresholds: dict, config_path: Path, weights_path: Path):
         self.pre_built_models_dir = Path(__file__).parent / "pre_built_models"
         self.config_path = config_path or self.get_default_config(model_name)
         self.weights_path = weights_path or self.get_default_weights(model_name)
@@ -24,7 +21,6 @@ class DefaultConfig:
         """Get the default config path based on model name."""
         default_configs = {
             "cnn_b":  "best_cnn_b_config.yaml",
-            "cnn":  "cnn_config.yaml",
             "lightgbm":  "best_lgbm_config.yaml",
         }
         config_path = self.pre_built_models_dir / default_configs.get(model_name)
@@ -35,7 +31,6 @@ class DefaultConfig:
         """Get the default weights path based on model name."""
         default_weights = {
             "cnn_b":  "best_cnn_b.h5",
-            "cnn":  "cnn_weights.h5",
             "lightgbm":  "best_lightgbm.pkl",
         }
         weights_path = self.pre_built_models_dir / default_weights.get(model_name)
@@ -52,7 +47,6 @@ class DefaultConfig:
 
         model_config = {
             "cnn_b": CNN_B_Config,
-            "cnn": None,  # Placeholder for future CNN config class
             "lightgbm": LIGHTGBM_Config,  # Placeholder for future LightGBM config class
         }
 
