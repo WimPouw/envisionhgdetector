@@ -149,7 +149,7 @@ class RealtimeGestureDetector:
                         predicted_class = np.argmax(pred_probs)
                         confidence = pred_probs[predicted_class]
                     
-                        org_prediction = self.model.label_encoder.inverse_transform([predicted_class])[0]
+                        org_prediction = self.model.gesture_labels[predicted_class]
                         prediction = org_prediction
                         if confidence < self.confidence_threshold:
                             prediction = Labels.NOGESTURE

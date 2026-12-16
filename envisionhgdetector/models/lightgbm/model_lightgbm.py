@@ -8,10 +8,11 @@ Features: 100 engineered features from 92 world landmarks
 Window: 5 frames
 """
 
+import warnings
+
 import cv2
 import pandas as pd
 import numpy as np
-import joblib
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 from collections import deque
@@ -20,6 +21,7 @@ from envisionhgdetector.config_schema import LIGHTGBM_Config
 from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
 from envisionhgdetector.utils import get_prediction, create_segments, open_video
 from .lightgbm_utils import expand_predictions_to_frames
+from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
 from ...features.frame_features import extract_world
 from ...mediapipe_processing import HolisticProcessor, holistic
@@ -51,27 +53,18 @@ class LightGBMGestureModel(ModelTemplate):
         self.confidence_threshold = self.config.thresholds.gesture_threshold
     
     def load_model(self, model_path: str | Path):
-        """Load LightGBM model from joblib file."""
+        """Load the model file and check that it matches the config."""
         print(f"Loading LightGBM model from {model_path}")
         
         try:
-            model_data = joblib.load(model_path)
+            saved = load_model(model_path)
+            self._check_model_matches_config(saved)
             
-            self.model = model_data['model']
-            self.scaler = model_data['scaler']
-            self.label_encoder = model_data['label_encoder']
+            self.model = saved.model
+            self.scaler = saved.scaler
+            self.gesture_labels = saved.class_labels  # in the order of the model's output
             self.window_size = self.config.window_length
             self.n_features = self.config.feature_set.width
-            self._check_model_matches_config(model_data)
-            
-            # IMPORTANT: Use label_encoder.classes_ for correct label order
-            # LabelEncoder sorts alphabetically, so classes_ = ['Gesture', 'NoGesture']
-            # This means: index 0 = Gesture, index 1 = NoGesture
-            if self.label_encoder is not None:
-                self.gesture_labels = tuple(self.label_encoder.classes_)
-            else:
-                # Fallback: alphabetical order (sklearn default)
-                self.gesture_labels = tuple(sorted(self.config.gesture_labels))
             
             # Update buffer size
             self.landmarks_buffer = deque(maxlen=self.window_size)
@@ -84,19 +77,38 @@ class LightGBMGestureModel(ModelTemplate):
         except Exception as e:
             raise RuntimeError(f"Failed to load LightGBM model from {model_path}: {str(e)}")
     
-    def _check_model_matches_config(self, model_data: Dict[str, Any]) -> None:
-        """Raise an error if the model was trained with other features than the config describes."""
-        trained_window = model_data.get('window_size', self.window_size)
-        if trained_window != self.window_size:
-            raise ValueError(
-                f"the model was trained with windows of {trained_window} frames, "
-                f"but the config has window_length {self.window_size}."
+    def _check_model_matches_config(self, saved: SavedModel) -> None:
+        """Raise an error if the model was trained with other features or classes than the config describes."""
+        feature_set = self.config.feature_set
+        checks = [
+            ("number of features", saved.scaler.n_features_in_, feature_set.width),
+            ("class labels", sorted(saved.class_labels), sorted(self.config.gesture_labels)),
+        ]
+        # older files do not state these
+        if saved.feature_set is not None:
+            checks.append(("feature set", saved.feature_set, feature_set.name))
+        if saved.feature_version is not None:
+            checks.append((f"version of feature set {feature_set.name!r}", saved.feature_version, feature_set.version))
+        if saved.window_length is not None:
+            checks.append(("window length", saved.window_length, self.config.window_length))
+        for name, trained, expected in checks:
+            if trained != expected:
+                raise ValueError(f"{name}: the model was trained with {trained}, but the config or code has {expected}.")
+
+        if saved.feature_version is None:
+            warnings.warn(
+                "This LightGBM model is in the old .pkl format, which does not state which version of the features "
+                "it was trained with. The engineered features have changed since: they now use the mean of the window "
+                "instead of its last frame. The predictions may be less accurate until the model is retrained.",
+                UserWarning,
+                stacklevel=2,
             )
-        trained_features = self.scaler.n_features_in_
-        if trained_features != self.n_features:
-            raise ValueError(
-                f"the model was trained with {trained_features} features, but feature set "
-                f"{self.config.feature_set.name!r} has {self.n_features}."
+        if saved.window_length is None:
+            warnings.warn(
+                "This LightGBM model does not state its window length, so window_length "
+                f"{self.config.window_length} from the config could not be checked.",
+                UserWarning,
+                stacklevel=2,
             )
 
     def extract_world_landmarks(
@@ -318,7 +330,7 @@ class LightGBMGestureModel(ModelTemplate):
                 confidence = pred_probs[predicted_class]
                 
                 # Convert to gesture name
-                gesture_name = self.label_encoder.inverse_transform([predicted_class])[0]
+                gesture_name = self.gesture_labels[predicted_class]
 
                 # Convert LightGBM output to align witht he CNN format
                 if gesture_name == Labels.NOGESTURE:
@@ -433,7 +445,7 @@ class LightGBMGestureModel(ModelTemplate):
                     confidence = pred_probs[predicted_class]
 
                     # Convert to gesture name
-                    gesture_name = self.label_encoder.inverse_transform([predicted_class])[0]
+                    gesture_name = self.gesture_labels[predicted_class]
 
                     # Convert LightGBM output to align witht he CNN format
                     if gesture_name == Labels.NOGESTURE:

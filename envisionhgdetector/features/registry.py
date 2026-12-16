@@ -22,12 +22,16 @@ class FeatureSet:
     per_window is False for functions called as extract(results, width, height), which return
     the values of one frame, and True for extract(video, window_length, stride), which returns
     one row per window. A feature set with a known problem cannot be selected.
+
+    Raise version whenever the values of a feature set change. Models store it, so a model
+    trained on other values is not used by accident.
     """
 
     name: str
     extract: Callable
     feature_names: List[str]
     per_window: bool
+    version: int
     problem: Optional[str] = None
 
     @property
@@ -39,10 +43,10 @@ class FeatureSet:
 FEATURE_SETS = {
     feature_set.name: feature_set
     for feature_set in (
-        FeatureSet("world", extract_world, WORLD_FEATURE_NAMES, per_window=False),
-        FeatureSet("basic", extract_basic, BASIC_FEATURE_NAMES, per_window=False, problem=BASIC_EXTENDED_PROBLEM),
-        FeatureSet("extended", extract_extended, EXTENDED_FEATURE_NAMES, per_window=False, problem=BASIC_EXTENDED_PROBLEM),
-        FeatureSet("engineered", extract_engineered, ENGINEERED_FEATURE_NAMES, per_window=True),
+        FeatureSet("world", extract_world, WORLD_FEATURE_NAMES, per_window=False, version=1),
+        FeatureSet("basic", extract_basic, BASIC_FEATURE_NAMES, per_window=False, version=1, problem=BASIC_EXTENDED_PROBLEM),
+        FeatureSet("extended", extract_extended, EXTENDED_FEATURE_NAMES, per_window=False, version=1, problem=BASIC_EXTENDED_PROBLEM),
+        FeatureSet("engineered", extract_engineered, ENGINEERED_FEATURE_NAMES, per_window=True, version=1),
     )
 }
 
