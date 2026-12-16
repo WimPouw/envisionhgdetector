@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
+import numpy as np
+
 from .engineered import ENGINEERED_FEATURE_NAMES, extract_engineered
 from .frame_features import (
     BASIC_EXTENDED_PROBLEM,
@@ -38,6 +40,13 @@ class FeatureSet:
     def width(self) -> int:
         """Number of values per frame or per window."""
         return len(self.feature_names)
+
+    def extract_window(self, window: np.ndarray) -> np.ndarray:
+        """Features of one window, for a feature set with per_window=True.
+
+        There is no next window, so the stride passed on has no effect.
+        """
+        return self.extract(window, window_length=len(window), stride=1)[0]
 
 
 FEATURE_SETS = {

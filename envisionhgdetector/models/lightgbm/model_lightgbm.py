@@ -24,7 +24,7 @@ from .lightgbm_utils import expand_predictions_to_frames
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
 from ...features.frame_features import extract_world
-from ...mediapipe_processing import HolisticProcessor, holistic
+from ...mediapipe_processing import HolisticProcessor
 
 class LightGBMGestureModel(ModelTemplate):
     """
@@ -40,18 +40,7 @@ class LightGBMGestureModel(ModelTemplate):
         self.config = config
 
         self.load_model(config.weights_path)
-        self.mp_holistic = holistic
-        # Backward compatibility aliases
-        self.key_joints_buffer = self.landmarks_buffer  # Alias for old code
-        self.left_fingers_buffer = deque(maxlen=self.window_size)  # Dummy for old code
-        self.right_fingers_buffer = deque(maxlen=self.window_size)  # Dummy for old code
-        self.includes_fingers = True  # Always true for Config 13
-        self.expected_features = self.n_features  # Alias
-        
-        # Confidence threshold
-        # TODO check -- is this lgbm threshold or smth else?
-        self.confidence_threshold = self.config.thresholds.gesture_threshold
-    
+
     def load_model(self, model_path: str | Path):
         """Load the model file and check that it matches the config."""
         print(f"Loading LightGBM model from {model_path}")
@@ -82,6 +71,7 @@ class LightGBMGestureModel(ModelTemplate):
         feature_set = self.config.feature_set
         checks = [
             ("number of features", saved.scaler.n_features_in_, feature_set.width),
+            ("number of outputs", saved.model.num_model_per_iteration(), len(saved.class_labels)),
             ("class labels", sorted(saved.class_labels), sorted(self.config.gesture_labels)),
         ]
         # older files do not state these
@@ -148,146 +138,41 @@ class LightGBMGestureModel(ModelTemplate):
         Run inference on input features.
         
         Args:
-            features: Input features of shape (batch_size, 100) or (100,)
+            features: One row per window, shape (n_windows, n_features)
             
         Returns:
-            Probabilities with shape (batch_size, num_classes)
+            Probabilities with shape (n_windows, n_classes), in the order of gesture_labels
         """
-        if self.model is None:
-            raise RuntimeError("Model not loaded. Call load_model() first.")
-        
-        if features.ndim == 1:
-            features = features.reshape(1, -1)
-        
-        # Scale features
-        features_scaled = self.scaler.transform(features)
-        try:
-            # Get predictions - handle both Booster and Classifier objects
-            if hasattr(self.model, 'predict_proba'):
-                # LGBMClassifier - returns probabilities directly
-                probabilities = self.model.predict_proba(features_scaled)
-            else:
-                # Raw Booster trained with multiclass objective
-                # predict() already returns probabilities with shape (n_samples, n_classes)
-                raw_output = self.model.predict(features_scaled)
-                probabilities = np.array(raw_output)
-                
-                # Ensure 2D output
-                if probabilities.ndim == 1:
-                    # Single sample, check if it's already probabilities
-                    if len(probabilities) == len(self.gesture_labels):
-                        probabilities = probabilities.reshape(1, -1)
-                    else:
-                        # Binary single value - apply sigmoid
-                        gesture_probs = 1.0 / (1.0 + np.exp(-probabilities))
-                        probabilities = np.column_stack([1 - gesture_probs, gesture_probs])
-        except Exception as e:
-            raise RuntimeError(f"Prediction failed. Check model and input features. ({e})") from e
-                
-        if probabilities.ndim == 1:
-            probabilities = probabilities.reshape(1, -1)
-            
-        return probabilities
+        if features.ndim != 2 or features.shape[1] != self.n_features:
+            raise ValueError(f"Expected features of shape (n_windows, {self.n_features}), got {features.shape}.")
+        return self.model.predict(self.scaler.transform(features))
     
     def extract_features_from_frame(
         self, frame: np.ndarray, processor: Optional[HolisticProcessor] = None
     ) -> Optional[np.ndarray]:
-        """
-        Extract features from a single frame for real-time prediction.
-        
-        Args:
-            frame: Input video frame (BGR)
-            
-        Returns:
-            100-dimensional feature array, or None if not enough data
-        """
-        # Extract world landmarks
-        landmarks = self.extract_world_landmarks(frame, processor=processor)
-        
-        if landmarks is None:
-            return None
-        
-        # Add to buffer
-        self.landmarks_buffer.append(landmarks)
-        
-        # Check if we have enough frames
-        if len(self.landmarks_buffer) < self.window_size:
-            return None
-        
-        # Extract features from sequence
-        sequence = np.array(list(self.landmarks_buffer))
-        features = self.config.feature_set.extract(sequence, self.window_size, stride=1)[0]
-        
-        return features
+        """Like extract_features_from_landmarks, for a video frame (BGR)."""
+        return self.extract_features_from_landmarks(self.extract_world_landmarks(frame, processor=processor))
 
-    def extract_features_from_landmarks(self, landmarks: np.ndarray) -> Optional[np.ndarray]:
+    def extract_features_from_landmarks(self, landmarks: Optional[np.ndarray]) -> Optional[np.ndarray]:
         """
-        Extract features from a single frame landmarks.
+        Add the landmarks of one frame to the buffer and return the features of the latest window.
         
         Args:
-            landmarks: Input landmarks array
+            landmarks: The 92 world landmark values of one frame, or None if no person was found
             
         Returns:
-            100-dimensional feature array, or None if not enough data
+            Array of shape (n_features,), or None if landmarks is None or the first window is not full yet
         """
         if landmarks is None:
             return None
-        # Add to buffer
         self.landmarks_buffer.append(landmarks)
-        
-        # Check if we have enough frames
         if len(self.landmarks_buffer) < self.window_size:
             return None
-        
-        # Extract features from sequence
-        sequence = np.array(list(self.landmarks_buffer))
-        features = self.config.feature_set.extract(sequence, self.window_size, stride=1)[0]
-        
-        return features
-    
-    def predict_frame(self, frame: np.ndarray) -> Tuple[Optional[str], Optional[float]]:
-        """
-        Predict gesture from a single frame.
-        
-        Args:
-            frame: Input video frame (BGR)
-            
-        Returns:
-            Tuple of (gesture_label, confidence) or (None, None) if not ready
-        """
-        features = self.extract_features_from_frame(frame)
-        
-        if features is None:
-            return None, None
-        
-        # Get prediction
-        probs = self.predict(features)[0]
-        
-        # Get class and confidence
-        class_idx = np.argmax(probs)
-        confidence = probs[class_idx]
-        
-        # Apply threshold
-        if confidence < self.confidence_threshold:
-            return Labels.NOGESTURE, 1.0 - probs[1]  # Return NoGesture confidence
-        
-        gesture_label = self.gesture_labels[class_idx]
-        
-        return gesture_label, confidence
+        return self.config.feature_set.extract_window(np.array(self.landmarks_buffer))
     
     def reset_buffer(self):
         """Clear the landmark buffer."""
         self.landmarks_buffer.clear()
-        # Clear backward compatibility buffers too
-        self.key_joints_buffer.clear()
-        if hasattr(self, 'left_fingers_buffer'):
-            self.left_fingers_buffer.clear()
-        if hasattr(self, 'right_fingers_buffer'):
-            self.right_fingers_buffer.clear()
-    
-    def set_confidence_threshold(self, threshold: float):
-        """Update confidence threshold."""
-        self.confidence_threshold = max(0.0, min(1.0, threshold))
     
     def predict_video_from_landmarks(
         self,

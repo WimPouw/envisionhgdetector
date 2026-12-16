@@ -82,7 +82,7 @@ def quick_test() -> bool:
         default_threshold = 0.2
         detector = RealtimeGestureDetector(default_threshold, default_threshold, default_threshold)
         print("Realtime detector initialized successfully.")
-        print(f"Model features: {detector.model.expected_features}")
+        print(f"Model features: {detector.model.n_features}")
         print(f"Gesture labels: {detector.model.gesture_labels}")
         return True
     except Exception as error:

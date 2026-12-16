@@ -32,7 +32,6 @@ class RealtimeGestureDetector:
         print(f"Confidence threshold: {self.confidence_threshold:.2f} (fixed)")
         print(f"Min gap between gestures: {self.min_gap_s:.2f}s (fixed)")
         print(f"Min gesture length: {self.min_length_s:.2f}s (fixed)")
-        print(f"Fingers Included: {'True' if self.model.includes_fingers else 'False'}")
         
     def process_webcam(
         self,
@@ -333,7 +332,6 @@ class RealtimeGestureDetector:
             'min_gap_s': self.min_gap_s,
             'min_length_s': self.min_length_s,
             'model_type': 'LightGBM',
-            'advanced_features': self.model.includes_fingers,
             
             # Results
             'org_gesture_percentage': (len(raw_df[raw_df['org_prediction'] == Labels.GESTURE]) / len(raw_df) * 100) if not raw_df.empty else 0,
@@ -374,16 +372,6 @@ class RealtimeGestureDetector:
             detailed_df.to_csv(detailed_path, index=False)
             
             print(f"Detailed session summary saved to: {detailed_path}")
-    
-    def set_refinement_parameters(self, min_gap_s: float = None, min_length_s: float = None):
-        """Update post-processing refinement parameters."""
-        if min_gap_s is not None:
-            self.min_gap_s = max(0.1, min(2.0, min_gap_s))
-            print(f"Min gap updated to: {self.min_gap_s}s")
-        
-        if min_length_s is not None:
-            self.min_length_s = max(0.1, min(3.0, min_length_s))
-            print(f"Min length updated to: {self.min_length_s}s")
     
     def load_and_analyze_session(self, session_folder: str | Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Load and analyze a previous session."""

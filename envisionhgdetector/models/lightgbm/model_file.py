@@ -26,7 +26,7 @@ from ...features.registry import FeatureSet
 class SavedModel:
     """Content of a model file. The last three values are None if the file does not state them."""
 
-    model: Any  # a LightGBM Booster
+    model: lgb.Booster
     scaler: StandardScaler
     class_labels: Tuple[str, ...]  # in the order of the model's output
     feature_set: Optional[str]
@@ -102,6 +102,8 @@ def _from_json(content: Dict[str, Any]) -> SavedModel:
 
 
 def _from_pickle(content: Dict[str, Any]) -> SavedModel:
+    if not isinstance(content["model"], lgb.Booster):
+        raise ValueError(f"the file holds a {type(content['model']).__name__}, expected a LightGBM Booster.")
     return SavedModel(
         model=content["model"],
         scaler=content["scaler"],

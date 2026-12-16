@@ -1,7 +1,7 @@
 """Interface template for a gesture model used by the detector layer.
 
-This is a contract for future implementations. Existing models do not inherit
-from it yet, and feature extraction remains specific to each model.
+All models inherit from it. How a model gets its features from a video is still specific
+to each model.
 """
 
 from abc import ABC, abstractmethod
