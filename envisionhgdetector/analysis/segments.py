@@ -1,6 +1,7 @@
 """Cut videos into gesture segments."""
 import shutil
 import tempfile
+import warnings
 import numpy as np
 import pandas as pd
 from pathlib import Path
@@ -56,7 +57,13 @@ def cut_by_segments_batch(
 
     if video_scope == "segments":
         video_paths = filter_segment_source_paths(video_paths)
-    for video_path in filter_video_paths(video_paths, video_scope):
+    video_paths = filter_video_paths(video_paths, video_scope)
+    if not video_paths:
+        hint = ""
+        if videos_folder is None and video_scope == "full":
+            hint = " Only rendered '*_labeled.mp4' videos are searched by default; pass videos_folder to use the original videos."
+        warnings.warn(f"No {video_scope} videos found to cut in {videos_folder or data_folder}.{hint}", UserWarning, stacklevel=2)
+    for video_path in video_paths:
         video_name = video_path.stem
         if remove_suffix and video_name.endswith(remove_suffix):
             video_name = video_name[:-len(remove_suffix)]

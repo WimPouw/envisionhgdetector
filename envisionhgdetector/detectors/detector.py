@@ -118,7 +118,7 @@ class GestureDetector():
         
         return output
     
-    def process_folder(self, input_folder: str, output_folder: str, video_pattern: str = ".mp4") -> Dict[str, Dict]:
+    def process_folder(self, input_folder: str, output_folder: str, video_pattern: str = "*.mp4") -> Dict[str, Dict]:
         """Process all videos in a folder (works with both CNN and LightGBM)."""
         # Create output directories
         input_folder = Path(input_folder)
