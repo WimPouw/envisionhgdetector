@@ -4,6 +4,7 @@ from pathlib import Path
 
 from envisionhgdetector import GestureDetector, CombinedGestureDetector, RealtimeGestureDetector
 from envisionhgdetector import label_video
+from envisionhgdetector.features.landmarks import to_landmark_frames
 
 def main():
     # ------------------- Test Video -------------------
@@ -49,22 +50,10 @@ def test_npz(npz_path: str, output_folder: str, detector, name:str):
     fps = file_contents['fps'].item()  # Extract fps from the npz file
     landmarks = file_contents['world_body_landmarks']
 
-    UPPER_BODY_INDICES = list(range(23)) # we are only interested in the upper body landmarks for gesture detection
-    all_features = []
-
-    for frame_landmarks in landmarks: # per frame
-        features = []
-        for idx in UPPER_BODY_INDICES: # per landmark
-            if idx < len(frame_landmarks):
-                lm = frame_landmarks[idx, :]
-                features.extend(lm)
-
-        all_features.append(features)
-
-    stripped_features = np.array(all_features, dtype=np.float32)
+    landmark_frames = to_landmark_frames(landmarks)
     (output_folder / npz_path.stem).mkdir(parents=True, exist_ok=True)
 
-    results_df = detector.predict_labels_from_landmarks(stripped_features, fps=fps)
+    results_df = detector.predict_labels_from_landmarks(landmark_frames, fps=fps)
     results_df.to_csv(output_folder / npz_path.stem / f"{npz_path.stem}_predictions.csv", index=False)
 
 def test_combined_gesture_detector(output_folder: str, video_path: str = None, npz_path: str = None):

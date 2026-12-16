@@ -15,6 +15,7 @@ from typing import List, Optional, Union, Tuple
 import cv2
 import numpy as np
 from tqdm import tqdm
+from ...features.landmarks import NUM_WORLD_FEATURES, POSE_LANDMARKS, UPPER_BODY_INDICES
 from ...mediapipe_processing import HolisticProcessor, drawing_utils, holistic
 from ...utils import open_video
 
@@ -28,7 +29,6 @@ FEATURE_SET = "world"  # Best performing model uses world landmarks
 # Feature counts
 NUM_BASIC_FEATURES = 41     # 29 body + 6 visibility + 6 move-distinguishing
 NUM_EXTENDED_FEATURES = 61  # 29 body + 20 hand + 6 visibility + 6 move-distinguishing
-NUM_WORLD_FEATURES = 92     # 23 upper body landmarks × 4 (x, y, z, visibility)
 
 # ============================================================================
 # MEDIAPIPE SETUP
@@ -36,42 +36,6 @@ NUM_WORLD_FEATURES = 92     # 23 upper body landmarks × 4 (x, y, z, visibility)
 
 mp_holistic = holistic
 mp_drawing = drawing_utils
-
-# Body landmark names (33 landmarks from BlazePose)
-BODY_LANDMARKS = [
-    'NOSE', 'LEFT_EYE_INNER', 'LEFT_EYE', 'LEFT_EYE_OUTER', 'RIGHT_EYE_OUTER', 
-    'RIGHT_EYE', 'RIGHT_EYE_OUTER', 'LEFT_EAR', 'RIGHT_EAR', 'MOUTH_LEFT', 
-    'MOUTH_RIGHT', 'LEFT_SHOULDER', 'RIGHT_SHOULDER', 'LEFT_ELBOW', 'RIGHT_ELBOW',
-    'LEFT_WRIST', 'RIGHT_WRIST', 'LEFT_PINKY', 'RIGHT_PINKY', 'LEFT_INDEX',
-    'RIGHT_INDEX', 'LEFT_THUMB', 'RIGHT_THUMB', 'LEFT_HIP', 'RIGHT_HIP',
-    'LEFT_KNEE', 'RIGHT_KNEE', 'LEFT_ANKLE', 'RIGHT_ANKLE', 'LEFT_HEEL',
-    'RIGHT_HEEL', 'LEFT_FOOT_INDEX', 'RIGHT_FOOT_INDEX'
-]
-
-# Upper body landmarks used for world features (23 landmarks, indices 0-22)
-UPPER_BODY_LANDMARKS = [
-    'NOSE', 'LEFT_EYE_INNER', 'LEFT_EYE', 'LEFT_EYE_OUTER', 'RIGHT_EYE_INNER', 
-    'RIGHT_EYE', 'RIGHT_EYE_OUTER', 'LEFT_EAR', 'RIGHT_EAR', 'MOUTH_LEFT', 
-    'MOUTH_RIGHT', 'LEFT_SHOULDER', 'RIGHT_SHOULDER', 'LEFT_ELBOW', 'RIGHT_ELBOW',
-    'LEFT_WRIST', 'RIGHT_WRIST', 'LEFT_PINKY', 'RIGHT_PINKY', 'LEFT_INDEX',
-    'RIGHT_INDEX', 'LEFT_THUMB', 'RIGHT_THUMB'
-]
-UPPER_BODY_INDICES = list(range(23))
-
-# Hand landmark names (21 landmarks per hand)
-HAND_LANDMARKS = [
-    'WRIST', 'THUMB_CMC', 'THUMB_MCP', 'THUMB_IP', 'THUMB_TIP', 
-    'INDEX_FINGER_MCP', 'INDEX_FINGER_PIP', 'INDEX_FINGER_DIP', 'INDEX_FINGER_TIP', 
-    'MIDDLE_FINGER_MCP', 'MIDDLE_FINGER_PIP', 'MIDDLE_FINGER_DIP', 'MIDDLE_FINGER_TIP', 
-    'RING_FINGER_MCP', 'RING_FINGER_PIP', 'RING_FINGER_DIP', 'RING_FINGER_TIP', 
-    'PINKY_FINGER_MCP', 'PINKY_FINGER_PIP', 'PINKY_FINGER_DIP', 'PINKY_FINGER_TIP'
-]
-
-# Generate world feature names
-WORLD_FEATURE_NAMES = []
-for lm_name in UPPER_BODY_LANDMARKS:
-    for dim in ['X', 'Y', 'Z', 'visibility']:
-        WORLD_FEATURE_NAMES.append(f"{lm_name}_{dim}")
 
 
 # ============================================================================
@@ -522,8 +486,8 @@ def video_to_landmarks(
                 # Body landmarks
                 body = {}
                 for idx, lm in enumerate(results.pose_landmarks.landmark):
-                    if idx < len(BODY_LANDMARKS):
-                        name = BODY_LANDMARKS[idx]
+                    if idx < len(POSE_LANDMARKS):
+                        name = POSE_LANDMARKS[idx]
                         if name in ['LEFT_INDEX', 'RIGHT_INDEX', 'LEFT_THUMB', 'RIGHT_THUMB',
                                    'LEFT_PINKY', 'RIGHT_PINKY', 'LEFT_WRIST', 'RIGHT_WRIST',
                                    'LEFT_ELBOW', 'RIGHT_ELBOW', 'LEFT_SHOULDER', 'RIGHT_SHOULDER',

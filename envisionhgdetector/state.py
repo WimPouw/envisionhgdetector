@@ -1,6 +1,5 @@
 from pathlib import Path
 from typing import Optional
-import numpy as np
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -193,16 +192,3 @@ class LIGHTGBM_Config:
         # Mediapipe
         self.min_detection_confidence = thresholds.mediapipe_min_detection_confidence
         self.min_tracking_confidence = thresholds.mediapipe_min_tracking_confidence
-
-        # Defaults for LightGBM model parameters
-        # Upper body landmark indices (23 landmarks, matching training)
-        self.UPPER_BODY_INDICES = list(range(23))
-
-        # Key joint indices for feature extraction
-        self.KEY_JOINT_INDICES = [11, 12, 13, 14, 15, 16]  # Shoulders, elbows, wrists
-        self.LEFT_WRIST_IDX = 15
-        self.RIGHT_WRIST_IDX = 16
-
-        # Visibility landmark indices
-        self.VISIBILITY_LANDMARKS = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
-        self.UPPER_BODY_VIS = np.array([11, 12, 13, 14, 15, 16])

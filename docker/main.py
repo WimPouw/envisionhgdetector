@@ -4,6 +4,7 @@ import numpy as np
 from pathlib import Path
 
 from envisionhgdetector import GestureDetector
+from envisionhgdetector.features.landmarks import to_landmark_frames
 
 argparser = argparse.ArgumentParser(description='Process npz files and generate predictions.')
 argparser.add_argument('--input_folder', type=str, required=True, help='Path to the input folder containing npz files.')
@@ -35,20 +36,8 @@ with tqdm.tqdm(npz_files, desc="Processing npz files") as pbar:
         fps = file_contents['fps'].item()  # Extract fps from the npz file
         landmarks = file_contents['world_body_landmarks']
 
-        UPPER_BODY_INDICES = list(range(23)) # we are only interested in the upper body landmarks for gesture detection
-        all_features = []
-
-        for frame_landmarks in landmarks: # per frame
-            features = []
-            for idx in UPPER_BODY_INDICES: # per landmark
-                if idx < len(frame_landmarks):
-                    lm = frame_landmarks[idx, :]
-                    features.extend(lm)
-                
-            all_features.append(features)
-
-        stripped_features = np.array(all_features, dtype=np.float32)
-        results_df = detector.predict_labels_from_landmarks(stripped_features, fps=fps)
+        landmark_frames = to_landmark_frames(landmarks)
+        results_df = detector.predict_labels_from_landmarks(landmark_frames, fps=fps)
         results_df.to_csv(output_folder / f"{file.stem}_predictions.csv", index=False) # save results to csv
 
         pbar.update(1)  # Update the progress bar after processing each file

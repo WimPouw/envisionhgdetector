@@ -20,6 +20,15 @@ from envisionhgdetector.state import LIGHTGBM_Config, Row, Labels, ModelNames, P
 from envisionhgdetector.utils import get_prediction, create_segments, open_video
 from .lightgbm_utils import expand_predictions_to_frames
 from ..model_template import ModelTemplate
+from ...features.landmarks import (
+    ARM_AND_FINGER_INDICES,
+    ARM_INDICES,
+    LANDMARK_DIMENSIONS,
+    LEFT_WRIST_INDEX,
+    NUM_UPPER_BODY_LANDMARKS,
+    RIGHT_WRIST_INDEX,
+    UPPER_BODY_INDICES,
+)
 from ...mediapipe_processing import HolisticProcessor, holistic
 
 class LightGBMGestureModel(ModelTemplate):
@@ -114,7 +123,7 @@ class LightGBMGestureModel(ModelTemplate):
         
         # Extract upper body world landmarks (23 × 4 = 92 features)
         features = []
-        for idx in self.config.UPPER_BODY_INDICES:
+        for idx in UPPER_BODY_INDICES:
             if idx < len(results.pose_world_landmarks.landmark):
                 lm = results.pose_world_landmarks.landmark[idx]
                 features.extend([lm.x, lm.y, lm.z, lm.visibility])
@@ -326,13 +335,12 @@ class LightGBMGestureModel(ModelTemplate):
         if n_frames < window_size:
             return np.empty((0, 100), dtype=np.float32)
 
-        n_landmarks = 23
-        seq_4d = video.reshape(n_frames, n_landmarks, 4)
+        seq_4d = video.reshape(n_frames, NUM_UPPER_BODY_LANDMARKS, len(LANDMARK_DIMENSIONS))
         seq_3d = seq_4d[:, :, :3]       # (n_frames, 23, 3)
         visibility = seq_4d[:, :, 3]     # (n_frames, 23)
 
         # Key joints: (n_frames, 6, 3) → (n_frames, 18)
-        key_joints = seq_3d[:, self.config.KEY_JOINT_INDICES, :]
+        key_joints = seq_3d[:, ARM_INDICES, :]
         kj_flat = key_joints.reshape(n_frames, -1)
 
         # Window start indices
@@ -381,8 +389,8 @@ class LightGBMGestureModel(ModelTemplate):
 
         # --- 4. Finger features (18) --- mean over window ---
         # Per-frame finger positions relative to wrist
-        l_wrist_seq = seq_3d[:, self.config.LEFT_WRIST_IDX, :]   # (n_frames, 3)
-        r_wrist_seq = seq_3d[:, self.config.RIGHT_WRIST_IDX, :]
+        l_wrist_seq = seq_3d[:, LEFT_WRIST_INDEX, :]   # (n_frames, 3)
+        r_wrist_seq = seq_3d[:, RIGHT_WRIST_INDEX, :]
 
         l_has_seq = np.any(l_wrist_seq, axis=1, keepdims=True)  # (n_frames, 1)
         r_has_seq = np.any(r_wrist_seq, axis=1, keepdims=True)
@@ -434,8 +442,8 @@ class LightGBMGestureModel(ModelTemplate):
         # --- 8. Wrist height (y coordinate) (2) --- mean over window ---
         l_shoulder_seq = seq_3d[:, 11, :]
         r_shoulder_seq = seq_3d[:, 12, :]
-        l_wrist_pos_seq = seq_3d[:, self.config.LEFT_WRIST_IDX, :]
-        r_wrist_pos_seq = seq_3d[:, self.config.RIGHT_WRIST_IDX, :]
+        l_wrist_pos_seq = seq_3d[:, LEFT_WRIST_INDEX, :]
+        r_wrist_pos_seq = seq_3d[:, RIGHT_WRIST_INDEX, :]
 
         l_sh_has_seq = np.any(l_shoulder_seq, axis=1, keepdims=True)
         r_sh_has_seq = np.any(r_shoulder_seq, axis=1, keepdims=True)
@@ -460,8 +468,8 @@ class LightGBMGestureModel(ModelTemplate):
 
         # --- 11. Total motion (1) --- sum of wrist displacements over window ---
         if n_frames > 1:
-            lw_disp = np.linalg.norm(np.diff(seq_3d[:, self.config.LEFT_WRIST_IDX, :], axis=0), axis=1)
-            rw_disp = np.linalg.norm(np.diff(seq_3d[:, self.config.RIGHT_WRIST_IDX, :], axis=0), axis=1)
+            lw_disp = np.linalg.norm(np.diff(seq_3d[:, LEFT_WRIST_INDEX, :], axis=0), axis=1)
+            rw_disp = np.linalg.norm(np.diff(seq_3d[:, RIGHT_WRIST_INDEX, :], axis=0), axis=1)
             total_disp = lw_disp + rw_disp # n_frames-1
             cs = np.concatenate([[0.0], np.cumsum(total_disp)])
             out[:, 77] = cs[ends] - cs[starts] # no need to do ends+1 since already offset by 1 due to total_disp being n_frames-1
@@ -484,8 +492,8 @@ class LightGBMGestureModel(ModelTemplate):
             out[:, 79] = np.abs(lm_sum - rm_sum) / (lm_sum + rm_sum + 1e-6)
 
         # --- 14. Visibility (20) --- mean for current ---
-        upper_vis = visibility[:, self.config.UPPER_BODY_VIS] # (n_frames, 6)
-        out[:, 80:92] = window_mean(visibility[:, self.config.VISIBILITY_LANDMARKS])
+        upper_vis = visibility[:, ARM_INDICES] # (n_frames, 6)
+        out[:, 80:92] = window_mean(visibility[:, ARM_AND_FINGER_INDICES])
         out[:, 92:98] = window_mean(upper_vis)
         
         # Min wrist visibility over window (2)
