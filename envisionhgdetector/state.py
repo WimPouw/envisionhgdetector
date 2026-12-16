@@ -119,6 +119,9 @@ class Segment:
     segment_idx: int
     duration: float
 
+def default_if_none(value: Optional[float], default: float = 0.5) -> float:
+    """Return default only when value is None, so an explicit 0.0 is kept."""
+    return default if value is None else value
 
 class Thresholds:
     def __init__(self, 
@@ -133,20 +136,20 @@ class Thresholds:
         mediapipe_min_detection_confidence: Optional[float] = None,
         mediapipe_min_tracking_confidence: Optional[float] = None
     ):
-        self.motion_threshold =  motion_threshold or 0.5
-        self.gesture_threshold = gesture_threshold or 0.5
-        self.min_gap_s = min_gap_s or 0.3
-        self.min_length_s = min_length_s or 0.5
-        self.gesture_class_bias = gesture_class_bias or 0.0
+        self.motion_threshold = default_if_none(motion_threshold)
+        self.gesture_threshold = default_if_none(gesture_threshold)
+        self.min_gap_s = default_if_none(min_gap_s, 0.3)
+        self.min_length_s = default_if_none(min_length_s)
+        self.gesture_class_bias = default_if_none(gesture_class_bias, 0.0)
 
         # combined model specific thresholds
-        self.cnn_motion_threshold = cnn_motion_threshold or 0.5
-        self.cnn_gesture_threshold = cnn_gesture_threshold or 0.5
-        self.lgbm_threshold = lgbm_threshold or 0.5
+        self.cnn_motion_threshold = default_if_none(cnn_motion_threshold)
+        self.cnn_gesture_threshold = default_if_none(cnn_gesture_threshold)
+        self.lgbm_threshold = default_if_none(lgbm_threshold)
 
         # lightgbm specific thresholds
-        self.mediapipe_min_detection_confidence = mediapipe_min_detection_confidence or 0.5
-        self.mediapipe_min_tracking_confidence = mediapipe_min_tracking_confidence or 0.5
+        self.mediapipe_min_detection_confidence = default_if_none(mediapipe_min_detection_confidence)
+        self.mediapipe_min_tracking_confidence = default_if_none(mediapipe_min_tracking_confidence)
 
 
 class CNN_B_Config:
