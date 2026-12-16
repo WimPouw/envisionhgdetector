@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from envisionhgdetector.config_schema import Thresholds
-from envisionhgdetector.state import ModelNames, VALID_MODEL_NAMES, Labels
+from envisionhgdetector.state import ModelNames, PredictionColumns, VALID_MODEL_NAMES, Labels
 from envisionhgdetector.utils import valid_float
 from envisionhgdetector import (
     CombinedGestureDetector,
@@ -103,7 +103,7 @@ def analyze_session(session_folder: str | Path | None):
     print(f"Session: {session_folder}")
     print(f"Frames: {len(raw_df)}")
     if not raw_df.empty:
-        gesture_count = (raw_df[Labels.GESTURE] != Labels.NOGESTURE).sum()
+        gesture_count = (raw_df[PredictionColumns.PREDICTION] == Labels.GESTURE).sum()
         print(f"{Labels.GESTURE} frames: {gesture_count} ({gesture_count / len(raw_df) * 100:.1f}%)")
     print(f"Segments: {len(segments_df)}")
     return raw_df, segments_df

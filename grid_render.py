@@ -68,7 +68,9 @@ def render_grid_pipeline(
 
     if retrack:
         post_processor = PostProcessing(data_folder=output_folder)
-        post_processor.extract_pose_from_video(video_path, video_name=video_name, blank_frame=True)
+        post_processor.extract_pose_from_video(
+            video_path, video_name=video_name, blank_frame=True, video_scope="full",
+        )
         retracked_path = return_path("retracked_video", output_folder, video_name)
         if not retracked_path.is_file():
             raise RuntimeError(f"Retracking did not create the expected video: {retracked_path}")
