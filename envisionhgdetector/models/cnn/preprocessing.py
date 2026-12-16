@@ -10,11 +10,13 @@ ALIGNED WITH TRAINING DATA EXTRACTION v3.2!
 """
 
 from enum import auto, Enum
+from pathlib import Path
 from typing import List, Optional, Union, Tuple
 import cv2
 import numpy as np
 from tqdm import tqdm
 from ...mediapipe_processing import HolisticProcessor, drawing_utils, holistic
+from ...utils import open_video
 
 # ============================================================================
 # CONFIGURATION
@@ -365,7 +367,7 @@ def extract_move_distinguishing_features(body: dict, nose_2d: Tuple[float, float
 # ============================================================================
 
 def video_to_landmarks(
-    video_path: Optional[Union[int, str]],
+    video_path: Union[str, Path],
     max_num_frames: Optional[int] = None,
     video_segment: VideoSegment = VideoSegment.BEGINNING,
     end_padding: bool = True,
@@ -377,7 +379,7 @@ def video_to_landmarks(
     Extract landmarks from video frames at 25 fps.
     
     Args:
-        video_path: Path to video file or camera index (0 for webcam)
+        video_path: Path to video file
         max_num_frames: Maximum frames to process
         video_segment: Which part of video to process
         end_padding: Pad output to max_num_frames if needed
@@ -391,29 +393,25 @@ def video_to_landmarks(
         feature_set = FEATURE_SET
     
     assert video_segment in VideoSegment
-    video_path = video_path if video_path else 0
 
     valid_frame_count = 0
     prev_features: List[float] = []
     landmarks: List[List[float]] = []
     frame_indices: List[int] = []
-    cap = cv2.VideoCapture(video_path)
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    frame_interval = max(1, round(fps / 25)) if fps > 0 else 1
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    pbar = tqdm(total=total_frames, desc="Processing frames")
     frame_timestamps = []
     frame_number = 0
     processed_frame_count = 0
 
-    with HolisticProcessor(
+    with open_video(video_path) as cap, HolisticProcessor(
         model_complexity=model_complexity
     ) as holistic:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        frame_interval = max(1, round(fps / 25)) if fps > 0 else 1
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        pbar = tqdm(total=total_frames, desc="Processing frames")
         while cap.isOpened():
             ret, bgr_frame = cap.read()
             if not ret:
-                if video_path == 0:
-                    continue
                 break
 
             if frame_number % frame_interval == 0:
@@ -632,7 +630,6 @@ def video_to_landmarks(
             frame_number += 1
                 
         pbar.close()
-        cap.release()
 
         if not landmarks:
             return [], [], []

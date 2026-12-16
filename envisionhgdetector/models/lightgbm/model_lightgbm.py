@@ -17,7 +17,7 @@ from typing import Optional, List, Dict, Any, Tuple
 from collections import deque
 from tqdm import tqdm
 from envisionhgdetector.state import LIGHTGBM_Config, Row, Labels, ModelNames, PredictionColumns
-from envisionhgdetector.utils import get_prediction, create_segments
+from envisionhgdetector.utils import get_prediction, create_segments, open_video
 from .lightgbm_utils import expand_predictions_to_frames
 from ..model_template import ModelTemplate
 from ...mediapipe_processing import HolisticProcessor, holistic
@@ -747,17 +747,16 @@ class LightGBMGestureModel(ModelTemplate):
         """LightGBM prediction method with CNN-compatible output."""
         if stride < 1:
             raise ValueError("stride must be atleast 1.")
-        cap = cv2.VideoCapture(video_path)
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        
+        with open_video(video_path) as cap:
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
         print(f"Processing video with LightGBM: {fps:.1f}fps, {total_frames} frames")
 
         self.reset_buffer()
         sampled_frames = (total_frames + stride - 1) // stride
         if total_frames > 0 and sampled_frames < self.window_size:
             print(f"Video contains {sampled_frames} sampled frames; this model requires {self.window_size}. No predictions generated.")
-            cap.release()
             return pd.DataFrame(), {"error": "Video too short for model window size"}, pd.DataFrame(), np.empty((0, 100), dtype=np.float32), []
         
         predictions = []
@@ -765,7 +764,7 @@ class LightGBMGestureModel(ModelTemplate):
         valid_features = []  # Store extracted features for compatibility
         valid_timestamps = []
         
-        with HolisticProcessor(
+        with open_video(video_path) as cap, HolisticProcessor(
             static_image_mode=False,
             model_complexity=model_complexity,
             enable_segmentation=False,
@@ -833,8 +832,6 @@ class LightGBMGestureModel(ModelTemplate):
                 frame_number += 1
             progress_bar.close()
 
-        cap.release()
-        
         # Convert to DataFrame
         # vars is to convert to dict . TODO maybe add this as a method to Row class
         # sparse_results_df = pd.DataFrame(vars(p) for p in predictions)

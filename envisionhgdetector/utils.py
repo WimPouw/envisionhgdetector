@@ -4,6 +4,7 @@ import time
 import cv2
 import numpy as np
 import pandas as pd
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 from .state import DIRS, Labels, SegmentColumns, PredictionColumns
@@ -266,15 +267,21 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
         return_path.parent.mkdir(parents=True, exist_ok=True)
     return str(return_path)
 
-def get_video_fps(video_path: str) -> int:
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        print(f"Error: Could not open video file {video_path}")
-        return 0
-	
-    fps = int(cap.get(cv2.CAP_PROP_FPS))
-    cap.release()
-    return fps
+@contextmanager
+def open_video(video_path: str | Path):
+    """Open a video file, raise if it cannot be opened, and always release it."""
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        if not cap.isOpened():
+            raise ValueError(f"Could not open video: {video_path}")
+        yield cap
+    finally:
+        cap.release()
+
+def get_video_fps(video_path: str | Path) -> float:
+    """Return the exact frame rate, e.g. 29.97."""
+    with open_video(video_path) as cap:
+        return cap.get(cv2.CAP_PROP_FPS)
 
 def create_elan_file(
     video_path: str, 
