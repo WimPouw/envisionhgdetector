@@ -16,9 +16,10 @@ from tensorflow.keras import layers, regularizers
 from envisionhgdetector.utils import get_prediction, create_segments, get_video_fps 
 from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
-from .cnn_utils import make_model, create_windows
+from .cnn_utils import make_model
 from .preprocessing import VideoProcessor
 from ..model_template import ModelTemplate
+from ...features.windowing import create_windows
 
 class GestureModel(ModelTemplate):
     """
@@ -34,8 +35,8 @@ class GestureModel(ModelTemplate):
         """
         print('THIS IS NEW CNN B CODE')
         self.config = config
-        self.model = make_model(config=config)
         self.video_processor = VideoProcessor(seq_length=config.seq_length, feature_set=config.dataset_name)
+        self.model = make_model(config=config)
     
     def predict(self, features: np.ndarray) -> np.ndarray:
         """

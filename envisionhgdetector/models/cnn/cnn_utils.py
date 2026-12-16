@@ -1,6 +1,4 @@
-import numpy as np
 import tensorflow as tf
-from typing import List
 from tensorflow.keras import layers, regularizers, Model
 from envisionhgdetector.config_schema import CNN_B_Config
 
@@ -69,15 +67,6 @@ class EnhancedPreprocessing(layers.Layer):
         x = (x - mean) / std
         
         return x
-
-def create_windows(features: List[List[float]], seq_length: int, stride: int) -> np.ndarray:
-        """Creates sliding windows from feature sequences (CNN only)."""
-        windows = []
-        if len(features) < seq_length:
-            return np.array([])
-        for i in range(0, len(features) - seq_length + 1, stride):
-            windows.append(features[i:i + seq_length])
-        return np.array(windows)
 
 def make_model(config: CNN_B_Config) -> Model:
     """
