@@ -113,8 +113,8 @@ def draw_confidence_graph(
 
 
 def label_video_combined(
-    video_path: str,
-    output_folder: str,
+    video_path: str | Path,
+    output_folder: str | Path,
     cnn_motion_threshold: float = 0.5,
     cnn_gesture_threshold: float = 0.5,
     lgbm_threshold: float = 0.5,
@@ -195,7 +195,7 @@ def label_video_combined(
 
         # Setup video writer
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(output_path, fourcc, target_fps, (width, height))
+        out = cv2.VideoWriter(str(output_path), fourcc, target_fps, (width, height))
         if not out.isOpened():
             raise ValueError(f"Could not open video writer: {output_path}")
 

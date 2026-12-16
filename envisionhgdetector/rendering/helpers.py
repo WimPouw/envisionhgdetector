@@ -10,7 +10,7 @@ from moviepy.video.io.VideoFileClip import VideoFileClip
 
 from envisionhgdetector.state import Labels, SegmentColumns
 
-def create_gif_from_video(video_path: str, output_path: str, start: float, end: float | None, fps: float):
+def create_gif_from_video(video_path: str | Path, output_path: str | Path, start: float, end: float | None, fps: float):
     """Save a GIF of [start, end) in seconds, sampled at the provided FPS.
 
     Set end=None to use the remainder of the video. Only sampled frames
@@ -26,7 +26,7 @@ def create_gif_from_video(video_path: str, output_path: str, start: float, end: 
     if Path(video_path).resolve() == Path(output_path).resolve():
         raise ValueError("GIF output must differ from the input video path.")
 
-    cap = cv2.VideoCapture(video_path)
+    cap = cv2.VideoCapture(str(video_path))
     try:
         if not cap.isOpened():
             raise ValueError(f"Could not open video file: {video_path}")
@@ -74,7 +74,8 @@ def create_gif_from_video(video_path: str, output_path: str, start: float, end: 
     finally:
         cap.release()
 
-def fix_codex(video_path: Path, output_path: Path) -> None:
+def fix_codex(video_path: str | Path, output_path: str | Path) -> None:
+    video_path = Path(video_path)
     if not video_path.exists():
         raise FileNotFoundError(f"Video file {video_path} does not exist.")
 

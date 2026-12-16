@@ -19,7 +19,7 @@ from envisionhgdetector.utils import filter_segment_source_paths, return_path
 def create_gesture_visualization(
     dtw_matrix: np.ndarray,
     gesture_names: List[str],
-    output_folder: str,
+    output_folder: str | Path,
 ) -> None:
     """Save UMAP coordinates in the dataset output root's analysis directory."""
     reducer = umap.UMAP(
@@ -37,7 +37,7 @@ def create_gesture_visualization(
 
 
 def compute_gesture_kinematics_dtw(
-    data_folder: str,
+    data_folder: str | Path,
     max_gap: int = 3,
 ) -> Tuple[np.ndarray, List[str], pd.DataFrame]:
     """
@@ -58,7 +58,7 @@ def compute_gesture_kinematics_dtw(
     if not data_folder.is_dir():
         raise ValueError(f"Data folder does not exist: {data_folder}")
 
-    videos_folder = Path(return_path("videos_folder", data_folder, create_parents=False))
+    videos_folder = return_path("videos_folder", data_folder, create_parents=False)
     segment_videos = filter_segment_source_paths(
         sorted(path for path in videos_folder.rglob("*.mp4") if path.is_file()),
     )
@@ -69,10 +69,10 @@ def compute_gesture_kinematics_dtw(
     landmark_files = []
     missing_landmarks = []
     for video_path in segment_videos:
-        landmark_path = Path(return_path(
+        landmark_path = return_path(
             "world_landmarks", data_folder, video_path.stem,
             segment_video_path=video_path, create_parents=False,
-        ))
+        )
         if not landmark_path.is_file():
             missing_landmarks.append(f"{video_path} -> {landmark_path}")
         landmark_files.append((video_path, landmark_path))
@@ -100,7 +100,7 @@ def compute_gesture_kinematics_dtw(
 
     for gesture_name, lm_path, fps in segment_inputs:
         try:
-            landmarks = np.load(str(lm_path), allow_pickle=True) # TODO - do we need pickle?
+            landmarks = np.load(lm_path, allow_pickle=True) # TODO - do we need pickle?
             landmarks = prepare_upper_limb_landmarks(landmarks, max_gap=max_gap)
             features = extract_upper_limb_features(landmarks, max_gap=max_gap)
             kin_features = compute_kinematic_features(

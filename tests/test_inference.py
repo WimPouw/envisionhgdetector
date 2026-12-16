@@ -33,7 +33,7 @@ def main():
     test_realtime_gesture_detector()
 
 
-def test_video(video_path: str, output_folder: str, detector, name:str):
+def test_video(video_path: Path, output_folder: Path, detector, name:str):
     print(f"testing video: {video_path} with detector: {name} saving results to: {output_folder}")
     result = detector.process_video(
         video_path,
@@ -41,10 +41,10 @@ def test_video(video_path: str, output_folder: str, detector, name:str):
     ) 
     label_video(
         video_path=video_path,
-        output_folder=str(output_folder),
+        output_folder=output_folder,
     )
 
-def test_npz(npz_path: str, output_folder: str, detector, name:str):
+def test_npz(npz_path: Path, output_folder: Path, detector, name:str):
     print(f"testing npz: {npz_path} with detector: {name} saving results to: {output_folder}")
     file_contents = np.load(npz_path, allow_pickle=False)
     fps = file_contents['fps'].item()  # Extract fps from the npz file
@@ -56,7 +56,7 @@ def test_npz(npz_path: str, output_folder: str, detector, name:str):
     results_df = detector.predict_labels_from_landmarks(landmark_frames, fps=fps)
     results_df.to_csv(output_folder / npz_path.stem / f"{npz_path.stem}_predictions.csv", index=False)
 
-def test_combined_gesture_detector(output_folder: str, video_path: str = None, npz_path: str = None):
+def test_combined_gesture_detector(output_folder: Path, video_path: Path = None, npz_path: Path = None):
     output_folder = output_folder / "combined_results"
     output_folder_video = output_folder / "video"
     output_folder_npz = output_folder / "npz"
@@ -70,7 +70,7 @@ def test_combined_gesture_detector(output_folder: str, video_path: str = None, n
     if npz_path:
         test_npz(npz_path, output_folder_npz, detector, name="Combined")
 
-def test_gesture_detector(output_folder: str, model_name: str, video_path: str = None, npz_path: str = None):
+def test_gesture_detector(output_folder: Path, model_name: str, video_path: Path = None, npz_path: Path = None):
     output_folder = output_folder / model_name
     output_folder_video = output_folder / "video"
     output_folder_npz = output_folder / "npz"

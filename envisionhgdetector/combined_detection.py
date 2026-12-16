@@ -1,5 +1,3 @@
-import os
-import glob
 import numpy as np
 import pandas as pd
 from pathlib import Path
@@ -39,7 +37,7 @@ class CombinedGestureDetector:
         self.cnn_weight = cnn_weight
         self.lgbm_weight = lgbm_weight
 
-    def predict_video(self, video_path: str, stride: int = 1):
+    def predict_video(self, video_path: str | Path, stride: int = 1):
         """
         Predict gestures in a video using both CNN and LightGBM models and combine the results.
 
@@ -107,17 +105,19 @@ class CombinedGestureDetector:
 
     def process_video(
         self,
-        video_path: str,
-        output_folder: str,
+        video_path: str | Path,
+        output_folder: str | Path,
         elan_only: bool = False,
         stride: int = 1,
     ) -> Dict[str, object]:
         """Save fused predictions/segments and per-model segments for later rendering."""
-        if not os.path.exists(video_path):
+        video_path = Path(video_path)
+        output_folder = Path(output_folder)
+        if not video_path.exists():
             return {"error": f"Video not found: {video_path}"}
 
-        os.makedirs(output_folder, exist_ok=True)
-        video_name, video_extension = os.path.splitext(os.path.basename(video_path))
+        output_folder.mkdir(parents=True, exist_ok=True)
+        video_name = video_path.stem
 
         try:
             predictions, stats, segments, _, timestamps = self.predict_video(
@@ -182,17 +182,20 @@ class CombinedGestureDetector:
 
     def process_folder(
         self,
-        input_folder: str,
-        output_folder: str,
+        input_folder: str | Path,
+        output_folder: str | Path,
         video_pattern: str = "*.mp4",
         stride: int = 1,
     ) -> Dict[str, Dict[str, object]]:
         """Process every matching video with both models."""
-        os.makedirs(output_folder, exist_ok=True)
+        input_folder = Path(input_folder)
+        output_folder = Path(output_folder)
+        output_folder.mkdir(parents=True, exist_ok=True)
         results = {}
-        for video_path in glob.glob(os.path.join(input_folder, video_pattern)):
-            video_name = os.path.basename(video_path)
-            results[video_name] = self.process_video(
+        for video_path in input_folder.glob(video_pattern):
+            if video_path.name.startswith("."):  # hidden files, e.g. "._video.mp4" from macOS
+                continue
+            results[video_path.name] = self.process_video(
                 video_path,
                 output_folder,
                 stride=stride,

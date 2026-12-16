@@ -8,12 +8,12 @@ from envisionhgdetector.utils import return_path
 from envisionhgdetector.rendering.helpers import create_gif_from_video
 
 def render_grid_pipeline(
-    video_path: str,
-    output_folder: str,
+    video_path: str | Path,
+    output_folder: str | Path,
     make_gif: bool = False,
     detect_and_label: bool = True,
     retrack: bool = True,
-    logo_path: Optional[str] = None,
+    logo_path: Optional[str | Path] = None,
     gif_start: float = 0,
     gif_end: Optional[float] = 5,
     gif_fps: float = 10,
@@ -42,8 +42,8 @@ def render_grid_pipeline(
             raise ValueError("gif_fps must be greater than zero and at most 100.")
 
     video_name = video_path.stem
-    grid_path = Path(return_path("grid_video", output_folder, video_name, create_parents=False))
-    gif_path = Path(return_path("grid_gif", output_folder, video_name, create_parents=False)) if make_gif else None
+    grid_path = return_path("grid_video", output_folder, video_name, create_parents=False)
+    gif_path = return_path("grid_gif", output_folder, video_name, create_parents=False) if make_gif else None
     for path in (grid_path, gif_path):
         if path is not None and path.exists():
             raise ValueError(f"Output already exists: {path}")
@@ -55,33 +55,33 @@ def render_grid_pipeline(
     retracked_path = None
     if detect_and_label:
         detector = GestureDetector(model_type="lightgbm")
-        result = detector.process_video(str(video_path), str(output_folder))
+        result = detector.process_video(video_path, output_folder)
         if result.get("error"):
             raise RuntimeError(f"Detection failed: {result.get('error')}")
         label_video(
-            video_path=str(video_path),
-            output_folder=str(output_folder),
+            video_path=video_path,
+            output_folder=output_folder,
         )
-        labeled_path = Path(return_path("labeled_video", str(output_folder), video_name))
+        labeled_path = return_path("labeled_video", output_folder, video_name)
         if not labeled_path.is_file():
             raise RuntimeError(f"Labeling did not create the expected video: {labeled_path}")
 
     if retrack:
-        post_processor = PostProcessing(data_folder=str(output_folder))
-        post_processor.extract_pose_from_video(str(video_path), video_name=video_name, blank_frame=True)
-        retracked_path = Path(return_path("retracked_video", str(output_folder), video_name))
+        post_processor = PostProcessing(data_folder=output_folder)
+        post_processor.extract_pose_from_video(video_path, video_name=video_name, blank_frame=True)
+        retracked_path = return_path("retracked_video", output_folder, video_name)
         if not retracked_path.is_file():
             raise RuntimeError(f"Retracking did not create the expected video: {retracked_path}")
 
     grid_creator(
-        output_path=str(grid_path), video_path=str(video_path),
-        labeled_video_path=str(labeled_path) if labeled_path is not None else None,
-        retracked_video_path=str(retracked_path) if retracked_path is not None else None,
+        output_path=grid_path, video_path=video_path,
+        labeled_video_path=labeled_path,
+        retracked_video_path=retracked_path,
         logo_path=logo_path, logo_scale=logo_scale,
     )
     if make_gif:
         create_gif_from_video(
-            str(grid_path), str(gif_path), start=gif_start, end=gif_end, fps=gif_fps,
+            grid_path, gif_path, start=gif_start, end=gif_end, fps=gif_fps,
         )
     return {
         "grid_video": grid_path, "gif": gif_path,
@@ -89,11 +89,11 @@ def render_grid_pipeline(
     }
 
 def grid_creator(
-    output_path: str,
-    video_path: Optional[str] = None,
-    retracked_video_path: Optional[str] = None,
-    labeled_video_path: Optional[str] = None,
-    logo_path: Optional[str] = None,
+    output_path: str | Path,
+    video_path: Optional[str | Path] = None,
+    retracked_video_path: Optional[str | Path] = None,
+    labeled_video_path: Optional[str | Path] = None,
+    logo_path: Optional[str | Path] = None,
     logo_scale: float = 1.0,
 ):
     """Stream synchronized videos and an optional static logo into a silent MP4.

@@ -1,5 +1,4 @@
 import cv2
-import os
 import time
 import traceback
 import numpy as np
@@ -42,7 +41,7 @@ class RealtimeGestureDetector:
         show_display: bool = True,
         save_video: bool = True,
         create_gesture_segments: bool = True,
-        output_folder: Optional[str] = None,
+        output_folder: Optional[str | Path] = None,
         output_fps: float = 20.0,
         verbose: bool = False,
     ) -> Tuple[pd.DataFrame, pd.DataFrame]:
@@ -112,9 +111,9 @@ class RealtimeGestureDetector:
             
             print(f"Camera: {width}x{height} at {fps:.1f}fps")
             if save_video:
-                video_path = str(session_folder / "webcam_session.mp4")
+                video_path = session_folder / "webcam_session.mp4"
                 fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-                writer = cv2.VideoWriter(video_path, fourcc, output_fps, (width, height))
+                writer = cv2.VideoWriter(str(video_path), fourcc, output_fps, (width, height))
                 if not writer.isOpened():
                     raise ValueError(f"Could not open video writer: {video_path}")
                 print(f"Saving video to: {video_path} at {output_fps} FPS")
@@ -266,7 +265,7 @@ class RealtimeGestureDetector:
                     print(f"Segments saved to: {segments_csv_path}")
                     
                     # Create ELAN file - only if video was saved
-                    if save_video and video_path and os.path.exists(video_path):
+                    if save_video and video_path and video_path.exists():
                         try:
                             print("Creating ELAN file...")
                             elan_path = session_folder / "gesture_segments.eaf"
@@ -386,8 +385,9 @@ class RealtimeGestureDetector:
             self.min_length_s = max(0.1, min(3.0, min_length_s))
             print(f"Min length updated to: {self.min_length_s}s")
     
-    def load_and_analyze_session(self, session_folder: Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    def load_and_analyze_session(self, session_folder: str | Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """Load and analyze a previous session."""
+        session_folder = Path(session_folder)
         raw_csv = session_folder / "raw_frame_results.csv"
         segments_csv = session_folder / "gesture_segments.csv"
         summary_csv = session_folder / "session_summary.csv"

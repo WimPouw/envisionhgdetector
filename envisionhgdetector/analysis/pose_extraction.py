@@ -12,8 +12,8 @@ from envisionhgdetector.mediapipe_processing import PoseProcessor, drawing_utils
 
 
 def extract_pose_from_videos_batch(
-    videos_folder: str | None,
-    data_folder: str,
+    videos_folder: str | Path | None,
+    data_folder: str | Path,
     video_pattern: str,
     blank_frame: bool = False,
     video_scope: Literal["full", "segments"] = "segments",
@@ -38,7 +38,7 @@ def extract_pose_from_videos_batch(
         # Full videos are labeled; generated segment videos have no labeled suffix.
         remove_suffix = "_labeled" if video_scope == "full" else None
         search_pattern = f"*{remove_suffix}.mp4" if remove_suffix else f"*{video_pattern}"
-        video_folder = Path(return_path("videos_folder", data_folder, create_parents=False))
+        video_folder = return_path("videos_folder", data_folder, create_parents=False)
         video_paths = [
             path
             for path in video_folder.rglob(search_pattern)
@@ -66,8 +66,8 @@ def extract_pose_from_videos_batch(
             print(f"Processing {video_name}")
             extract_pose_from_video(
                 video_name=video_name,
-                video_path=str(video_path),
-                data_folder=str(data_folder),
+                video_path=video_path,
+                data_folder=data_folder,
                 blank_frame=blank_frame,
                 video_scope=video_scope,
             )
@@ -77,8 +77,8 @@ def extract_pose_from_videos_batch(
 
 def extract_pose_from_video(
     video_name: str,
-    video_path: str,
-    data_folder: str,
+    video_path: str | Path,
+    data_folder: str | Path,
     blank_frame: bool = False,
     video_scope: Literal["full", "segments"] = "segments",
 ):
@@ -99,7 +99,8 @@ def extract_pose_from_video(
         - image_landmarks.npy: Smoothed image landmarks (x, y) for each frame. Shape is (num_frames, num_landmarks*(x, y))
         - image_visibility_scores.npy: Visibility scores for image landmarks for each frame. Shape is (num_frames, num_landmarks)
     """
-    if not filter_video_paths([Path(video_path)], video_scope):
+    video_path = Path(video_path)
+    if not filter_video_paths([video_path], video_scope):
         raise ValueError(f"Video path does not match video_scope={video_scope!r}: {video_path}")
     path_kwargs = {"segment_video_path": video_path} if video_scope == "segments" else {}
     cap = cv2.VideoCapture(str(video_path))
@@ -115,7 +116,7 @@ def extract_pose_from_video(
     if out_path is None:
         raise ValueError(f"Could not determine output path for video: {video_name}")
     
-    out = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (frame_width, frame_height))
+    out = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*'mp4v'), fps, (frame_width, frame_height))
     if not out.isOpened():
         raise ValueError(f"Could not open video writer for output file: {out_path}")
     
@@ -196,7 +197,6 @@ def extract_pose_from_video(
         if out.isOpened():
             out.release()
         try:
-            out_path = Path(out_path)
             fix_codex(out_path, out_path)  # Fix potential codec issues
         except Exception as e:
             print(f"Warning: Could not fix codec for {out_path}: {e}")

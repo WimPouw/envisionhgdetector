@@ -12,7 +12,7 @@ import cv2
 import pandas as pd
 import numpy as np
 import joblib
-import os
+from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 from collections import deque
 from tqdm import tqdm
@@ -58,7 +58,7 @@ class LightGBMGestureModel(ModelTemplate):
         # TODO check -- is this lgbm threshold or smth else?
         self.confidence_threshold = self.config.thresholds.gesture_threshold
     
-    def load_model(self, model_path: str):
+    def load_model(self, model_path: str | Path):
         """Load LightGBM model from joblib file."""
         print(f"Loading LightGBM model from {model_path}")
         
@@ -749,7 +749,7 @@ class LightGBMGestureModel(ModelTemplate):
 
     def predict_video(
         self,
-        video_path: str,
+        video_path: str | Path,
         stride: int = 1,
         model_complexity: int = 1,
     ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray]:

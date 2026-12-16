@@ -6,9 +6,8 @@ Incomplete:
 '''
 
 import argparse
-import glob
-import os
 import sys
+from pathlib import Path
 
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import ModelNames, VALID_MODEL_NAMES, Labels
@@ -90,13 +89,13 @@ def quick_test() -> bool:
         print(f"Installation test failed: {error}", file=sys.stderr)
         return False
 
-def analyze_session(session_folder: str | None):
+def analyze_session(session_folder: str | Path | None):
     """Analyze a saved realtime session."""
     if session_folder in (None, "latest"):
-        session_folders = glob.glob("output_realtime/session_*")
+        session_folders = list(Path("output_realtime").glob("session_*"))
         if not session_folders:
             raise FileNotFoundError("No sessions found in output_realtime/")
-        session_folder = max(session_folders, key=os.path.getctime)
+        session_folder = max(session_folders, key=lambda folder: folder.stat().st_ctime)
 
     default_threshold = 0.2
     detector = RealtimeGestureDetector(default_threshold, default_threshold, default_threshold)

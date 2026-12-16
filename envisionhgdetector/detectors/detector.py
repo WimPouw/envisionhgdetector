@@ -50,7 +50,7 @@ class GestureDetector():
         self.model = MODEL_CLASS_MAPPING[self.model_type](self.config)
         print(f"Initialized {self.model_type} gesture detector")
                 
-    def predict_video(self, video_path: str, stride: int = 1) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
+    def predict_video(self, video_path: str | Path, stride: int = 1) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
         return self.model.predict_video(video_path, stride)  # Call the appropriate model's predict_video method
 
     def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float) -> pd.DataFrame:
@@ -70,10 +70,10 @@ class GestureDetector():
         output_folder.mkdir(parents=True, exist_ok=True)
         video_name = video_path.stem
 
-        elan_save_path = Path(return_path("elan", output_folder, video_name))
-        segments_save_path = Path(return_path("segments", output_folder, video_name))
-        predictions_save_path = Path(return_path("predictions", output_folder, video_name))
-        features_save_path = Path(return_path("features", output_folder, video_name))
+        elan_save_path = return_path("elan", output_folder, video_name)
+        segments_save_path = return_path("segments", output_folder, video_name)
+        predictions_save_path = return_path("predictions", output_folder, video_name)
+        features_save_path = return_path("features", output_folder, video_name)
         print(f"\nProcessing {video_name} with {self.model_type} model...")
         
         try:
@@ -118,7 +118,7 @@ class GestureDetector():
         
         return output
     
-    def process_folder(self, input_folder: str, output_folder: str, video_pattern: str = "*.mp4") -> Dict[str, Dict]:
+    def process_folder(self, input_folder: str | Path, output_folder: str | Path, video_pattern: str = "*.mp4") -> Dict[str, Dict]:
         """Process all videos in a folder (works with both CNN and LightGBM)."""
         # Create output directories
         input_folder = Path(input_folder)

@@ -11,7 +11,7 @@ ALIGNED WITH TRAINING DATA EXTRACTION v3.2!
 
 from enum import auto, Enum
 from pathlib import Path
-from typing import List, Optional, Union, Tuple
+from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 from tqdm import tqdm
@@ -331,7 +331,7 @@ def extract_move_distinguishing_features(body: dict, nose_2d: Tuple[float, float
 # ============================================================================
 
 def video_to_landmarks(
-    video_path: Union[str, Path],
+    video_path: str | Path,
     max_num_frames: Optional[int] = None,
     video_segment: VideoSegment = VideoSegment.BEGINNING,
     end_padding: bool = True,
@@ -636,7 +636,7 @@ class VideoProcessor:
         self.mp_holistic = holistic
         
     def process_video(
-        self, video_path: str, model_complexity: int = 1
+        self, video_path: str | Path, model_complexity: int = 1
     ) -> Tuple[List[List[float]], List[float], List[int]]:
         """
         Process video and extract landmarks features.

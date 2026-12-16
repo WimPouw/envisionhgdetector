@@ -12,9 +12,9 @@ from envisionhgdetector.state import SegmentColumns
 from envisionhgdetector.utils import filter_segment_source_paths, filter_video_paths, return_path
 
 def cut_by_segments_batch(
-    data_folder: str,
+    data_folder: str | Path,
     video_pattern: str,
-    videos_folder: str | None,
+    videos_folder: str | Path | None,
     video_scope: Literal["full", "segments"] = "full",
 ):
     '''
@@ -38,7 +38,7 @@ def cut_by_segments_batch(
         # Full videos are labeled; generated segment videos have no labeled suffix.
         remove_suffix = "_labeled" if video_scope == "full" else None
         search_pattern = f"*{remove_suffix}.mp4" if remove_suffix else f"*{video_pattern}"
-        video_folder = Path(return_path("videos_folder", data_folder, create_parents=False))
+        video_folder = return_path("videos_folder", data_folder, create_parents=False)
         video_paths = [
             path
             for path in video_folder.rglob(search_pattern)
@@ -70,8 +70,8 @@ def cut_by_segments_batch(
         try:
             cut_by_segments(
                 video_name=video_name,
-                video_path=str(video_path),
-                data_folder=str(data_folder),
+                video_path=video_path,
+                data_folder=data_folder,
                 video_scope=video_scope,
             )
         except Exception as e:
@@ -80,8 +80,8 @@ def cut_by_segments_batch(
 
 def cut_by_segments(
     video_name: str,
-    video_path: str,
-    data_folder: str,
+    video_path: str | Path,
+    data_folder: str | Path,
     video_scope: Literal["full", "segments"] = "full",
 ):
     """
@@ -95,7 +95,8 @@ def cut_by_segments(
             - Path where segments and features files is stored. 
             - Path where segmented video and features will be saved.
     """
-    if not filter_video_paths([Path(video_path)], video_scope):
+    video_path = Path(video_path)
+    if not filter_video_paths([video_path], video_scope):
         raise ValueError(f"Video path does not match video_scope={video_scope!r}: {video_path}")
     segments_csv_path = return_path("segments", data_folder, video_name, create_parents=False)
     features_npy_path = return_path("features", data_folder, video_name, create_parents=False)
@@ -104,9 +105,6 @@ def cut_by_segments(
     if features_npy_path is None:
         raise ValueError(f"Could not find features NPY for video: {video_name}")
 
-    segments_csv_path = Path(segments_csv_path)
-    features_npy_path = Path(features_npy_path)
-    video_path = Path(video_path)
     if not segments_csv_path.exists():
         raise ValueError(f"Segments CSV file does not exist: {segments_csv_path}")
     if not features_npy_path.exists():
@@ -119,15 +117,15 @@ def cut_by_segments(
         raise ValueError(f"No segments found in {segments_csv_path}")
 
     print(f"Cutting video: {video_path} into segments based on {segments_csv_path}")
-    _cut_video(video_path=str(video_path), segments_df=segments_df, output_folder=data_folder, video_name=video_name)
+    _cut_video(video_path=video_path, segments_df=segments_df, output_folder=data_folder, video_name=video_name)
 
     print(f"Cutting features: {features_npy_path} into segments based on {segments_csv_path}")
     _cut_features(segments_df=segments_df, features_npy_path=features_npy_path, output_folder=data_folder, video_name=video_name)
 
-def _cut_video(video_path: str, segments_df: pd.DataFrame, output_folder: Path, video_name: str):
+def _cut_video(video_path: Path, segments_df: pd.DataFrame, output_folder: str | Path, video_name: str):
     video_obj = None
     try:
-        video_obj = VideoFileClip(video_path)
+        video_obj = VideoFileClip(str(video_path))
         for _, segment in tqdm(segments_df.iterrows(), total=len(segments_df), desc="Cutting segment videos", unit="segment"):
             segment_idx =segment[SegmentColumns.SEGMENT_IDX] 
             start_time = segment[SegmentColumns.START_TIME]
@@ -174,7 +172,7 @@ def _cut_video(video_path: str, segments_df: pd.DataFrame, output_folder: Path, 
         if video_obj is not None:
             video_obj.close()
         
-def _cut_features(segments_df: pd.DataFrame, features_npy_path: Path, output_folder: Path, video_name: str):
+def _cut_features(segments_df: pd.DataFrame, features_npy_path: Path, output_folder: str | Path, video_name: str):
     features = np.load(features_npy_path)
     for _, segment in segments_df.iterrows():
         try:

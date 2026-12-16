@@ -144,7 +144,7 @@ def create_segments(
 def valid_float(value: float) -> bool:
     return value >= 0 and value <= 1.0
 
-def return_path(output_type: str, output_folder: str | Path, video_name: str | None = None, *, create_parents: bool = True, **kwargs) -> str | None:
+def return_path(output_type: str, output_folder: str | Path, video_name: str | None = None, *, create_parents: bool = True, **kwargs) -> Path | None:
     '''
     Args:
         output_type (str): Inference files ("features", "segments", "elan", "predictions"),
@@ -167,7 +167,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
         start_time (float): Start time of the segment in seconds (required for "segment_videos").
         end_time (float): End time of the segment in seconds (required for "segment_videos").
     Returns:
-        str | None: Resolved file/directory path; None for unknown output types.
+        Path | None: Resolved file/directory path; None for unknown output types.
     '''
     output_folder = Path(output_folder)
     analysis_types = {"dtw_distances", "kinematic_features", "gesture_visualization"}
@@ -177,12 +177,12 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
         target = folder if output_type == "analysis_folder" else folder / f"{output_type}{extension}"
         if create_parents:
             (target if output_type == "analysis_folder" else target.parent).mkdir(parents=True, exist_ok=True)
-        return str(target)
+        return target
     if output_type == "videos_folder":
         folder = output_folder / DIRS.VIDEOS
         if create_parents:
             folder.mkdir(parents=True, exist_ok=True)
-        return str(folder)
+        return folder
     
     if not video_name:
         raise ValueError(f"video_name is required for {output_type!r}")
@@ -190,7 +190,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
     if output_type == "video_folder":
         if create_parents:
             video_output_folder.mkdir(parents=True, exist_ok=True)
-        return str(video_output_folder)
+        return video_output_folder
     if output_type in ("features", "segments", "predictions", "elan"):
         video_output_folder = video_output_folder / DIRS.INFERENCE
     elif output_type in ("labeled_video", "comparison_video", "grid_video", "grid_gif"):
@@ -265,7 +265,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
     return_path = video_output_folder / return_name
     if create_parents:
         return_path.parent.mkdir(parents=True, exist_ok=True)
-    return str(return_path)
+    return return_path
 
 @contextmanager
 def open_video(video_path: str | Path):
@@ -284,8 +284,8 @@ def get_video_fps(video_path: str | Path) -> float:
         return cap.get(cv2.CAP_PROP_FPS)
 
 def create_elan_file(
-    video_path: str, 
-    output_path: str, 
+    video_path: str | Path, 
+    output_path: str | Path, 
     segments_df: pd.DataFrame, 
 ) -> None:
     """

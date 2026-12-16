@@ -13,8 +13,8 @@ from .helpers import get_label_at_time, get_confidence_window, validate_predicti
 
 
 def label_video_batch(
-    videos_input_folder: str,
-    output_folder: str,
+    videos_input_folder: str | Path,
+    output_folder: str | Path,
     plot_confidence: Optional[bool] = True, # predictions_df is required
     target_fps: Optional[float] = None,
     motion_threshold: Optional[float] = None,
@@ -37,14 +37,14 @@ def label_video_batch(
         video_name = video_file.stem
         print(f"Labeling video: {video_name}")
 
-        video_output_folder = Path(return_path("video_folder", output_folder, video_name, create_parents=False))
+        video_output_folder = return_path("video_folder", output_folder, video_name, create_parents=False)
         if not video_output_folder.exists():
             print(f"Output folder for video not found: {video_output_folder}. Skipping video.")
             continue
 
         label_video(
-            str(video_file),
-            str(output_folder),
+            video_file,
+            output_folder,
             plot_confidence=plot_confidence,
             target_fps=target_fps,
             motion_threshold=motion_threshold,
@@ -53,8 +53,8 @@ def label_video_batch(
         )
 
 def label_video(
-    video_path: str,
-    output_folder: str,
+    video_path: str | Path,
+    output_folder: str | Path,
     plot_confidence: Optional[bool] = True,
     target_fps: Optional[float] = None,
     motion_threshold: Optional[float] = None,
@@ -65,11 +65,11 @@ def label_video(
     video_path = Path(video_path)
     output_folder = Path(output_folder)
     video_name = video_path.stem
-    video_output_folder = Path(return_path("video_folder", output_folder, video_name, create_parents=False))
+    video_output_folder = return_path("video_folder", output_folder, video_name, create_parents=False)
 
-    segments_save_path = Path(return_path("segments", output_folder, video_name, create_parents=False))
-    predictions_save_path = Path(return_path("predictions", output_folder, video_name, create_parents=False))
-    labeled_video_path = Path(return_path("labeled_video", output_folder, video_name, create_parents=False))
+    segments_save_path = return_path("segments", output_folder, video_name, create_parents=False)
+    predictions_save_path = return_path("predictions", output_folder, video_name, create_parents=False)
+    labeled_video_path = return_path("labeled_video", output_folder, video_name, create_parents=False)
 
     if not video_path.exists():
         print(f"Video not found: {video_path}")
@@ -101,8 +101,8 @@ def label_video(
     segments = pd.read_csv(segments_save_path)
     try:
         _render_labeled_video(
-            video_path=str(video_path),
-            output_path=str(labeled_video_path),
+            video_path=video_path,
+            output_path=labeled_video_path,
             segments=segments,
             predictions_df=predictions_df,
             motion_threshold=motion_threshold,
@@ -120,8 +120,8 @@ def label_video(
     return
 
 def _render_labeled_video(
-    video_path: str,
-    output_path: str,
+    video_path: Path,
+    output_path: Path,
     segments: pd.DataFrame,
     predictions_df: pd.DataFrame,
     motion_threshold: float,
@@ -175,7 +175,7 @@ def _render_labeled_video(
     cap = out = progress_bar = None
     # Open video
     try:
-        cap = cv2.VideoCapture(video_path)
+        cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise ValueError(f"Could not open video: {video_path}")
 
@@ -194,7 +194,7 @@ def _render_labeled_video(
         
         # Create VideoWriter object at the selected FPS
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(output_path, fourcc, output_fps, (width, height))
+        out = cv2.VideoWriter(str(output_path), fourcc, output_fps, (width, height))
         if not out.isOpened():
             raise ValueError(f"Could not open video writer: {output_path}")
         graph_width = max(1, int(width * 0.3))

@@ -9,6 +9,7 @@ Best model: World landmarks (92 features) with residual CNN blocks.
 import tensorflow as tf
 import numpy as np
 import pandas as pd
+from pathlib import Path
 from typing import Tuple, Dict, List
 from tensorflow.keras import layers, regularizers
 
@@ -153,7 +154,7 @@ class GestureModel(ModelTemplate):
 
     def predict_video(
         self,
-        video_path: str,
+        video_path: str | Path,
         stride: int = 1
     ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
         """Predict video labels with the binary CNN-B model."""

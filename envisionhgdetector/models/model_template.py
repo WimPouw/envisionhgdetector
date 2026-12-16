@@ -5,6 +5,7 @@ from it yet, and feature extraction remains specific to each model.
 """
 
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,7 +44,7 @@ class ModelTemplate(ABC):
 
     @abstractmethod
     def predict_video(
-        self, video_path: str, stride: int = 1
+        self, video_path: str | Path, stride: int = 1
     ) -> tuple[pd.DataFrame, dict[str, Any], pd.DataFrame, np.ndarray, list[float]]:
         """Process a video and return predictions, statistics, segments, features, timestamps.
 
