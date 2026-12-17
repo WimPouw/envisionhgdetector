@@ -112,7 +112,6 @@ class CNNGestureModel(ModelTemplate):
                 prediction=prediction,
                 confidence=frame_probabilities[frame_idx],
                 gesture_confidence= frame_probabilities[frame_idx],
-                motion_confidence= frame_probabilities[frame_idx],
                 no_gesture_confidence=1.0 - frame_probabilities[frame_idx],
                 timestamp=frame_idx / fps,
             ))

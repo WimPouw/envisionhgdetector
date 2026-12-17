@@ -33,7 +33,6 @@ class PredictionColumns:
     FRAME_INDEX = "frame_index"
     PREDICTION = "prediction"
     CONFIDENCE = "confidence"
-    MOTION_CONFIDENCE = "motion_confidence"
     GESTURE_CONFIDENCE = "gesture_confidence"
     NO_GESTURE_CONFIDENCE = "no_gesture_confidence"
     TIMESTAMP = "timestamp"
@@ -51,7 +50,6 @@ class Row:
     frame_index: int
     prediction: LABELS_LITERAL
     confidence: float
-    motion_confidence: float
     gesture_confidence: float
     no_gesture_confidence: float
     timestamp: Optional[float] = None
@@ -61,7 +59,6 @@ class Row:
             PredictionColumns.FRAME_INDEX: self.frame_index,
             PredictionColumns.PREDICTION: self.prediction,
             PredictionColumns.CONFIDENCE: self.confidence,
-            PredictionColumns.MOTION_CONFIDENCE: self.motion_confidence,
             PredictionColumns.GESTURE_CONFIDENCE: self.gesture_confidence,
             PredictionColumns.NO_GESTURE_CONFIDENCE: self.no_gesture_confidence,
             PredictionColumns.TIMESTAMP: self.timestamp
@@ -95,7 +92,6 @@ class StatsKeys:
     """Canonical statistics dictionary keys."""
 
     MODEL_TYPE = "model_type"
-    AVERAGE_MOTION = "average_motion"
     AVERAGE_GESTURE = "average_gesture"
     CNN_WEIGHT = "cnn_weight"
     LIGHTGBM_WEIGHT = "lgbm_weight"

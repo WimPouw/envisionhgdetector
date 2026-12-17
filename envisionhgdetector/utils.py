@@ -281,7 +281,6 @@ def empty_predictions(n_frames: int, fps: float) -> pd.DataFrame:
         PredictionColumns.FRAME_INDEX: frame_index,
         PredictionColumns.PREDICTION: Labels.NOGESTURE,
         PredictionColumns.CONFIDENCE: np.nan,
-        PredictionColumns.MOTION_CONFIDENCE: np.nan,
         PredictionColumns.GESTURE_CONFIDENCE: np.nan,
         PredictionColumns.NO_GESTURE_CONFIDENCE: np.nan,
         PredictionColumns.TIMESTAMP: frame_index / fps,

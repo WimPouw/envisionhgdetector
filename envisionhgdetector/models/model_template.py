@@ -36,8 +36,8 @@ class ModelTemplate(ABC):
 
         ``fps`` is the source frame rate and ``stride`` is the sampling step.
         The result should use the columns in ``state.PredictionColumns``:
-        frame_index, prediction, confidence, motion_confidence,
-        gesture_confidence, no_gesture_confidence, timestamp.
+        frame_index, prediction, confidence, gesture_confidence,
+        no_gesture_confidence, timestamp.
         Raise an error if there are fewer frames than the model needs.
         """
 

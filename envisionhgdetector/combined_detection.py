@@ -80,16 +80,12 @@ class CombinedGestureDetector:
             StatsKeys.MODEL_TYPE: "combined",
             "cnn_stats": cnn_stats,
             "lightgbm_stats": lgbm_stats,
-            StatsKeys.AVERAGE_MOTION: float(combined_results["motion_confidence"].mean()),
             StatsKeys.AVERAGE_GESTURE: float(combined_results["gesture_confidence"].mean()),
             StatsKeys.CNN_WEIGHT: self.cnn_weight,
             StatsKeys.LIGHTGBM_WEIGHT: self.lgbm_weight,
         }
 
-        raw_predictions = combined_results[[
-            "motion_confidence",
-            "gesture_confidence",
-        ]].to_numpy()
+        raw_predictions = combined_results[["gesture_confidence"]].to_numpy()
         timestamps = combined_results["timestamp"].tolist()
 
         self.last_cnn_output = cnn_output
@@ -343,7 +339,6 @@ class CombinedGestureDetector:
         # TODO: evaluate a calibrated combined threshold or model-agreement rule.
         merged[PredictionColumns.PREDICTION] = labels[probabilities.to_numpy().argmax(axis=1)]
         merged[PredictionColumns.CONFIDENCE] = probabilities.max(axis=1)
-        merged[PredictionColumns.MOTION_CONFIDENCE] = merged[PredictionColumns.GESTURE_CONFIDENCE].fillna(0.0)
 
         if PredictionColumns.TIMESTAMP not in merged.columns:
             merged[PredictionColumns.TIMESTAMP] = np.nan

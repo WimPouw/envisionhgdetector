@@ -149,17 +149,15 @@ def _render_labeled_video(
 
     has_predictions = predictions_df is not None and not predictions_df.empty
     if has_predictions:
-        confidence_columns = [PredictionColumns.GESTURE_CONFIDENCE, PredictionColumns.MOTION_CONFIDENCE]
-        missing = {PredictionColumns.TIMESTAMP, *confidence_columns} - set(predictions_df.columns)
+        missing = {PredictionColumns.TIMESTAMP, PredictionColumns.GESTURE_CONFIDENCE} - set(predictions_df.columns)
         if missing:
             raise ValueError(f"Predictions are missing columns: {sorted(missing)}")
         times = validate_prediction_times(predictions_df[PredictionColumns.TIMESTAMP])
-        confidence = predictions_df[confidence_columns].to_numpy(dtype=float)
+        gesture_conf = predictions_df[PredictionColumns.GESTURE_CONFIDENCE].to_numpy(dtype=float)
         # NaN confidence values are allowed and skipped when drawing curves.
-        if np.isinf(confidence).any():
+        if np.isinf(gesture_conf).any():
             raise ValueError("Confidence values must not be infinite.")
-        gesture_conf, motion_conf = confidence.T
-        has_predictions = any(np.isfinite(values).sum() >= 2 for values in confidence.T)
+        has_predictions = np.isfinite(gesture_conf).sum() >= 2
         if has_predictions:
             min_time, max_time = times.min(), times.max()
         else:
@@ -230,8 +228,7 @@ def _render_labeled_video(
                 frame = _draw_confidence_graph(
                     frame, graph_layout, min_time, max_time,
                     times, output_time, window_duration,
-                    motion_conf, gesture_conf,
-                    gesture_threshold
+                    gesture_conf, gesture_threshold
                 )
 
             out.write(frame)
@@ -249,7 +246,7 @@ def _render_labeled_video(
     
     print(f"Video labeled at {output_fps}fps saved to {output_path}")
 
-def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, motion_conf, gesture_conf, gesture_threshold):
+def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, gesture_conf, gesture_threshold):
     # Fixed y-axis parameters for absolute scale
     y_min = 0.0
     y_max = 1.0
@@ -313,12 +310,9 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
     mask = (times >= window_start) & (times <= window_end)
     if np.any(mask):
         window_times = times[mask]
-        # Plot confidence lines
+        # Plot confidence line
         if gesture_conf is not None:
             frame = _draw_confidence_line(frame, gesture_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(0, 204, 204))
-        
-        if motion_conf is not None:
-            frame = _draw_confidence_line(frame, motion_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(200, 200, 200))
     
     # Add current time indicator
     x_current = graph_pos_x + int(((output_time - window_start) / window_duration) * graph_width)
@@ -332,8 +326,6 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
     legend_y = graph_pos_y + graph_height + 15
     cv2.putText(frame, "G", (graph_pos_x + 5, legend_y), 
                 cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 204, 204), 1)
-    cv2.putText(frame, "Motion", (graph_pos_x + 25, legend_y), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
 
     return frame
 
@@ -348,10 +340,10 @@ def _draw_threshold_line(frame, graph_pos_x, graph_pos_y, graph_width, graph_hei
     return frame
     
 def _draw_confidence_line(frame, confidence, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color):
-    window_motion = confidence[mask]
+    window_confidence = confidence[mask]
     prev_point = None
     
-    for i, (t, conf) in enumerate(zip(window_times, window_motion)):
+    for i, (t, conf) in enumerate(zip(window_times, window_confidence)):
         if conf is None or not np.isfinite(conf):
             prev_point = None # break curve on NaN or non-finite values
             continue

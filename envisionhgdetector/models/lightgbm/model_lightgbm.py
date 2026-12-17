@@ -200,7 +200,6 @@ class LightGBMGestureModel(ModelTemplate):
                 confidence=gesture_conf,
                 gesture_confidence=gesture_conf,
                 no_gesture_confidence=nogesture_conf,
-                motion_confidence=gesture_conf,
                 timestamp=timestamp
             ))
 
@@ -257,7 +256,6 @@ class LightGBMGestureModel(ModelTemplate):
                     frame_index=frame_number,
                     prediction=gesture_name,
                     confidence=confidence,
-                    motion_confidence=gesture_conf,
                     gesture_confidence=gesture_conf,
                     no_gesture_confidence=nogesture_conf,
                     timestamp=timestamp
@@ -290,7 +288,6 @@ class LightGBMGestureModel(ModelTemplate):
 
         # Calculate statistics
         stats = {
-            'average_motion': float(sparse_results_df[PredictionColumns.MOTION_CONFIDENCE].mean()),
             'average_gesture': float(sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE].mean()),
             'model_type': ModelNames.LIGHTGBM,
             'lightgbm_features': len(valid_features)
