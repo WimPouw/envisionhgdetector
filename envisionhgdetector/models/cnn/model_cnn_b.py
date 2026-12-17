@@ -82,12 +82,10 @@ class CNNGestureModel(ModelTemplate):
             end = start + self.config.window_length
             gesture_probability = float(gesture_probability)
             no_gesture_probability = 1 - gesture_probability
-            move_probability = 0.0  # CNN-B does not predict move probability
 
             label = get_prediction(
                 no_gesture_probability,
                 gesture_probability,
-                move_probability,
                 self.config.thresholds.motion_threshold,
                 self.config.thresholds.gesture_threshold
             )
@@ -123,7 +121,6 @@ class CNNGestureModel(ModelTemplate):
                 confidence=frame_probabilities[frame_idx],
                 gesture_confidence= frame_probabilities[frame_idx],
                 motion_confidence= frame_probabilities[frame_idx],
-                move_confidence = 0.0,  # CNN-B does not predict move confidence
                 no_gesture_confidence=1.0 - frame_probabilities[frame_idx],
                 timestamp=frame_idx / fps,
             ))

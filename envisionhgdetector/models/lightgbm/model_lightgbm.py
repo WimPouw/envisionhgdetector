@@ -195,7 +195,7 @@ class LightGBMGestureModel(ModelTemplate):
             return pd.DataFrame(columns=[
                 "frame_index", "prediction", "confidence",
                 "motion_confidence", "gesture_confidence",
-                "no_gesture_confidence", "move_confidence", "timestamp",
+                "no_gesture_confidence", "timestamp",
             ])
 
         for sampled_frame_number, landmarks in enumerate(
@@ -220,14 +220,8 @@ class LightGBMGestureModel(ModelTemplate):
                 if gesture_name == Labels.NOGESTURE:
                     gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence                   
                     nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
-                    move_conf = 0.0
                 elif gesture_name == Labels.GESTURE:
                     gesture_conf = confidence
-                    move_conf = 0.0
-                    nogesture_conf = 1-confidence
-                elif gesture_name == Labels.MOVE: # TODO - do we need this?
-                    gesture_conf = 0.0
-                    move_conf = confidence
                     nogesture_conf = 1-confidence
                 else:
                     raise ValueError(f"Unexpected gesture name '{gesture_name}' for frame {frame_number} at timestamp {timestamp:.2f}s")
@@ -235,12 +229,10 @@ class LightGBMGestureModel(ModelTemplate):
             else:
                 nogesture_conf = 1.0
                 gesture_conf = 0.0
-                move_conf = 0.0
 
             prediction = get_prediction(
                 nogesture_conf,
                 gesture_conf,
-                move_conf,
                 self.config.thresholds.motion_threshold,
                 self.config.thresholds.gesture_threshold
             )
@@ -250,7 +242,6 @@ class LightGBMGestureModel(ModelTemplate):
                 confidence=gesture_conf,
                 gesture_confidence=gesture_conf,
                 no_gesture_confidence=nogesture_conf,
-                move_confidence=move_conf,
                 motion_confidence=gesture_conf,
                 timestamp=timestamp
             ))
@@ -262,7 +253,7 @@ class LightGBMGestureModel(ModelTemplate):
             return pd.DataFrame(columns=[
                 "frame_index", "prediction", "confidence",
                 "motion_confidence", "gesture_confidence",
-                "no_gesture_confidence", "move_confidence", "timestamp",
+                "no_gesture_confidence", "timestamp",
             ])
 
         return results_df
@@ -335,17 +326,9 @@ class LightGBMGestureModel(ModelTemplate):
                     if gesture_name == Labels.NOGESTURE:
                         gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence
                         nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
-                        move_conf = 0.0
                     else:
-                        # Distribute confidence based on gesture type
-                        if gesture_name == Labels.MOVE:
-                            gesture_conf = 0.0
-                            move_conf = confidence
-                            nogesture_conf = 1-confidence
-                        else: #then its a a gesture
-                            gesture_conf = confidence
-                            move_conf = 0.0
-                            nogesture_conf = 1-confidence
+                        gesture_conf = confidence
+                        nogesture_conf = 1-confidence
 
                     predictions.append(Row(
                         frame_index=frame_number,
@@ -354,7 +337,6 @@ class LightGBMGestureModel(ModelTemplate):
                         motion_confidence=gesture_conf,
                         gesture_confidence=gesture_conf,
                         no_gesture_confidence=nogesture_conf,
-                        move_confidence=move_conf,
                         timestamp=timestamp
                     ))
 
@@ -377,7 +359,6 @@ class LightGBMGestureModel(ModelTemplate):
             lambda row: get_prediction(
                 no_gesture_confidence=row[PredictionColumns.NO_GESTURE_CONFIDENCE],
                 gesture_confidence=row[PredictionColumns.GESTURE_CONFIDENCE],
-                move_confidence=row[PredictionColumns.MOVE_CONFIDENCE],
                 motion_threshold=self.config.thresholds.motion_threshold,
                 gesture_threshold=self.config.thresholds.gesture_threshold
             ),
@@ -397,7 +378,6 @@ class LightGBMGestureModel(ModelTemplate):
         stats = {
             'average_motion': float(sparse_results_df[PredictionColumns.MOTION_CONFIDENCE].mean()),
             'average_gesture': float(sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE].mean()),
-            'average_move': float(sparse_results_df[PredictionColumns.MOVE_CONFIDENCE].mean()),
             'model_type': ModelNames.LIGHTGBM,
             'lightgbm_features': len(valid_features)
         }

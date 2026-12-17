@@ -126,7 +126,7 @@ def label_video_combined(
     
     Shows:
     - Left side: CNN label, LightGBM label, agreement indicator
-    - Top-right: CNN confidence graph (Gesture, Move, Motion lines)
+    - Top-right: CNN confidence graph (Gesture and Motion lines)
     - Bottom-right: LightGBM confidence graph (Gesture line)
     - Both graphs show thresholds and current time indicator
     
@@ -172,7 +172,7 @@ def label_video_combined(
         bounds = segments[[SegmentColumns.START_TIME, SegmentColumns.END_TIME]].to_numpy(dtype=float)
         if not np.isfinite(bounds).all() or (bounds < 0).any() or (bounds[:, 1] < bounds[:, 0]).any():
             raise ValueError(f"{name} segments have invalid time boundaries.")
-        if not segments[SegmentColumns.PREDICTION].isin([Labels.GESTURE, Labels.MOVE]).all():
+        if not segments[SegmentColumns.PREDICTION].isin([Labels.GESTURE]).all():
             raise ValueError(f"{name} segments contain invalid predictions.")
     if PredictionColumns.TIMESTAMP not in predictions_df.columns:
         raise ValueError("Predictions must contain timestamps.")
@@ -201,7 +201,6 @@ def label_video_combined(
 
         # Colors (BGR)
         COLOR_GESTURE = (200, 200, 50)     # Teal/Cyan for CNN Gesture
-        COLOR_MOVE = (100, 100, 255)       # Coral/Orange for CNN Move
         COLOR_MOTION = (150, 150, 150)     # Gray for motion line
         COLOR_NOGESTURE = (100, 100, 100)  # Dark gray
         COLOR_LGBM_GESTURE = (50, 200, 50) # Green for LightGBM
@@ -211,14 +210,12 @@ def label_video_combined(
         # Check available columns
         cnn_motion_column = f"{ModelNames.CNN_B}_{PredictionColumns.MOTION_CONFIDENCE}"
         cnn_gesture_column = f"{ModelNames.CNN_B}_{PredictionColumns.GESTURE_CONFIDENCE}"
-        cnn_move_column = f"{ModelNames.CNN_B}_{PredictionColumns.MOVE_CONFIDENCE}"
         lgbm_gesture_column = f"{ModelNames.LIGHTGBM}_{PredictionColumns.GESTURE_CONFIDENCE}"
         cnn_prediction_column = f"{ModelNames.CNN_B}_{PredictionColumns.PREDICTION}"
         lgbm_prediction_column = f"{ModelNames.LIGHTGBM}_{PredictionColumns.PREDICTION}"
         has_cnn = all(col in predictions_df.columns for col in [
             cnn_motion_column,
             cnn_gesture_column,
-            cnn_move_column,
             cnn_prediction_column,
         ])
         has_lgbm = all(col in predictions_df.columns for col in [lgbm_gesture_column, lgbm_prediction_column])
@@ -228,18 +225,17 @@ def label_video_combined(
 
         # Get time array
         for column in (cnn_prediction_column, lgbm_prediction_column):
-            if not predictions_df[column].isin([Labels.GESTURE, Labels.MOVE, Labels.NOGESTURE]).all():
+            if not predictions_df[column].isin([Labels.GESTURE, Labels.NOGESTURE]).all():
                 raise ValueError(f"Invalid or missing predictions in {column}.")
 
         # Get confidence arrays for plotting
         gesture_conf = predictions_df[cnn_gesture_column].to_numpy(dtype=float)
-        move_conf = predictions_df[cnn_move_column].to_numpy(dtype=float)
         motion_conf = predictions_df[cnn_motion_column].to_numpy(dtype=float)
         lgbm_conf = predictions_df[lgbm_gesture_column].to_numpy(dtype=float)
-        for values in (gesture_conf, move_conf, motion_conf, lgbm_conf):
+        for values in (gesture_conf, motion_conf, lgbm_conf):
             if np.isinf(values).any():
                 raise ValueError("Confidence values must not be infinite.")
-        plot_cnn = any(np.isfinite(values).sum() >= 2 for values in (gesture_conf, move_conf, motion_conf))
+        plot_cnn = any(np.isfinite(values).sum() >= 2 for values in (gesture_conf, motion_conf))
         plot_lgbm = np.isfinite(lgbm_conf).sum() >= 2
         if not plot_cnn:
             warnings.warn("Skipping CNN confidence graph: fewer than two usable samples.", UserWarning, stacklevel=2)
@@ -276,19 +272,11 @@ def label_video_combined(
             lgbm_label = get_label_at_time(output_time, lgbm_segments)
 
             # Determine colors for labels
-            if cnn_label == Labels.GESTURE:
-                cnn_color = COLOR_GESTURE
-            elif cnn_label == Labels.MOVE:
-                cnn_color = COLOR_MOVE
-            else:
-                cnn_color = COLOR_NOGESTURE
-
+            cnn_color = COLOR_GESTURE if cnn_label == Labels.GESTURE else COLOR_NOGESTURE
             lgbm_color = COLOR_LGBM_GESTURE if lgbm_label == Labels.GESTURE else COLOR_NOGESTURE
 
-            # Check agreement (both detecting gesture/move or both not)
-            cnn_is_gesture = cnn_label in [Labels.GESTURE, Labels.MOVE]
-            lgbm_is_gesture = lgbm_label == Labels.GESTURE
-            agree = cnn_is_gesture == lgbm_is_gesture
+            # Check agreement (both detecting a gesture or both not)
+            agree = (cnn_label == Labels.GESTURE) == (lgbm_label == Labels.GESTURE)
 
             # Draw labels on left side
             y_offset = 30
@@ -314,7 +302,6 @@ def label_video_combined(
 
                 cnn_confidences = {
                     'Gesture': (gesture_conf, COLOR_GESTURE),
-                    'Move': (move_conf, COLOR_MOVE),
                     'Motion': (motion_conf, COLOR_MOTION),
                 }
                 cnn_thresholds = {
@@ -326,7 +313,7 @@ def label_video_combined(
                     frame, times, cnn_confidences, output_time,
                     cnn_thresholds, window_duration,
                     graph_x, cnn_graph_y, graph_width, graph_height,
-                    title="CNN (G=teal, M=coral, Motion=gray)"
+                    title="CNN (G=teal, Motion=gray)"
                 )
 
             # Draw LightGBM confidence graph (below CNN)

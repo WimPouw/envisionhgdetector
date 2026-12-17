@@ -82,7 +82,6 @@ class CombinedGestureDetector:
             "lightgbm_stats": lgbm_stats,
             StatsKeys.AVERAGE_MOTION: float(combined_results["motion_confidence"].mean()),
             StatsKeys.AVERAGE_GESTURE: float(combined_results["gesture_confidence"].mean()),
-            StatsKeys.AVERAGE_MOVE: float(combined_results["move_confidence"].mean()),
             StatsKeys.CNN_WEIGHT: self.cnn_weight,
             StatsKeys.LIGHTGBM_WEIGHT: self.lgbm_weight,
         }
@@ -90,7 +89,6 @@ class CombinedGestureDetector:
         raw_predictions = combined_results[[
             "motion_confidence",
             "gesture_confidence",
-            "move_confidence",
         ]].to_numpy()
         timestamps = combined_results["timestamp"].tolist()
 
@@ -147,7 +145,6 @@ class CombinedGestureDetector:
                         model_predictions,
                         min_gap_s=detector.config.thresholds.min_gap_s,
                         min_length_s=detector.config.thresholds.min_length_s,
-                        segments_policy="separate",
                     )
                     model_segments_path = return_path(
                         "segments", output_folder, video_name, model_name=model_name,
@@ -308,7 +305,6 @@ class CombinedGestureDetector:
             ModelNames.CNN_B, PredictionColumns.NO_GESTURE_CONFIDENCE
         )
         cnn_gesture = get_probability(ModelNames.CNN_B, PredictionColumns.GESTURE_CONFIDENCE)
-        cnn_move = get_probability(ModelNames.CNN_B, PredictionColumns.MOVE_CONFIDENCE)
         lgbm_no_gesture = get_probability(
             ModelNames.LIGHTGBM, PredictionColumns.NO_GESTURE_CONFIDENCE
         )
@@ -316,48 +312,35 @@ class CombinedGestureDetector:
             ModelNames.LIGHTGBM, PredictionColumns.GESTURE_CONFIDENCE
         )
 
-        cnn_available = cnn_gesture.notna() | cnn_no_gesture.notna() | cnn_move.notna()
+        cnn_available = cnn_gesture.notna() | cnn_no_gesture.notna()
         lgbm_available = lgbm_gesture.notna() | lgbm_no_gesture.notna()
         cnn_no_gesture = cnn_no_gesture.fillna(0.0)
         cnn_gesture = cnn_gesture.fillna(0.0)
-        cnn_move = cnn_move.fillna(0.0)
         lgbm_no_gesture = lgbm_no_gesture.fillna(0.0)
         lgbm_gesture = lgbm_gesture.fillna(0.0)
 
         combined_no_gesture = cnn_weight * cnn_no_gesture + lgbm_weight * lgbm_no_gesture
         combined_gesture = cnn_weight * cnn_gesture + lgbm_weight * lgbm_gesture
-        combined_move = cnn_weight * cnn_move
 
         active_weight = cnn_weight * cnn_available.astype(float) + lgbm_weight * lgbm_available.astype(float)
         active_weight = active_weight.replace(0.0, np.nan)
-        probability_total = combined_no_gesture + combined_gesture + combined_move
+        probability_total = combined_no_gesture + combined_gesture
         probability_total = probability_total.replace(0.0, np.nan)
 
         merged[PredictionColumns.NO_GESTURE_CONFIDENCE] = combined_no_gesture / active_weight
         merged[PredictionColumns.GESTURE_CONFIDENCE] = combined_gesture / active_weight
-        merged[PredictionColumns.MOVE_CONFIDENCE] = combined_move / active_weight
         merged['COMBINED_CONFIDENCE'] = probability_total / active_weight
 
         probabilities = merged[[
             PredictionColumns.NO_GESTURE_CONFIDENCE,
             PredictionColumns.GESTURE_CONFIDENCE,
-            PredictionColumns.MOVE_CONFIDENCE,
         ]].fillna(0.0)
-        NoGesture_label = Labels.NOGESTURE
-        Gesture_label = Labels.GESTURE
-        Move_label = Labels.MOVE
-        labels = np.array([NoGesture_label, Gesture_label, Move_label]) # array so we can index into it with argmax
-        print(f"Labels for combined predictions: {labels}")
+        labels = np.array([Labels.NOGESTURE, Labels.GESTURE]) # array so we can index into it with argmax
         # Current fusion policy: select the highest combined probability.
         # TODO: evaluate a calibrated combined threshold or model-agreement rule.
-        print(probabilities.to_numpy().argmax(axis=1))
         merged[PredictionColumns.PREDICTION] = labels[probabilities.to_numpy().argmax(axis=1)]
-        print('done')
         merged[PredictionColumns.CONFIDENCE] = probabilities.max(axis=1)
-        merged[PredictionColumns.MOTION_CONFIDENCE] = (
-            merged[PredictionColumns.GESTURE_CONFIDENCE].fillna(0.0)
-            + merged[PredictionColumns.MOVE_CONFIDENCE].fillna(0.0)
-        )
+        merged[PredictionColumns.MOTION_CONFIDENCE] = merged[PredictionColumns.GESTURE_CONFIDENCE].fillna(0.0)
 
         if PredictionColumns.TIMESTAMP not in merged.columns:
             merged[PredictionColumns.TIMESTAMP] = np.nan

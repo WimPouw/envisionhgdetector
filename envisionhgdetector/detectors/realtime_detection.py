@@ -52,7 +52,7 @@ class RealtimeGestureDetector:
             camera_index: Camera device index
             show_display: Whether to show real-time display
             save_video: Whether to save annotated video
-            create_gesture_segments: Whether to create gesture/move segments and their exports
+            create_gesture_segments: Whether to create gesture segments and their exports
             verbose: Whether to print predictions for every frame
             
         Returns:
@@ -254,7 +254,6 @@ class RealtimeGestureDetector:
                     raw_df,
                     min_gap_s=self.min_gap_s,
                     min_length_s=self.min_length_s,
-                    segments_policy="separate",
                 )
                 
                 if not segments_df.empty:

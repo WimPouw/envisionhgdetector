@@ -37,8 +37,7 @@ class ModelTemplate(ABC):
         ``fps`` is the source frame rate and ``stride`` is the sampling step.
         The result should use the columns in ``state.PredictionColumns``:
         frame_index, prediction, confidence, motion_confidence,
-        gesture_confidence, no_gesture_confidence, move_confidence, timestamp.
-        A model without a Move class should report move_confidence as zero.
+        gesture_confidence, no_gesture_confidence, timestamp.
         Return an empty DataFrame with these columns when no predictions exist.
         """
 

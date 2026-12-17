@@ -156,7 +156,7 @@ def _render_labeled_video(
 
     has_predictions = predictions_df is not None and not predictions_df.empty
     if has_predictions:
-        confidence_columns = [PredictionColumns.GESTURE_CONFIDENCE, PredictionColumns.MOVE_CONFIDENCE, PredictionColumns.MOTION_CONFIDENCE]
+        confidence_columns = [PredictionColumns.GESTURE_CONFIDENCE, PredictionColumns.MOTION_CONFIDENCE]
         missing = {PredictionColumns.TIMESTAMP, *confidence_columns} - set(predictions_df.columns)
         if missing:
             raise ValueError(f"Predictions are missing columns: {sorted(missing)}")
@@ -165,7 +165,7 @@ def _render_labeled_video(
         # NaN confidence values are allowed and skipped when drawing curves.
         if np.isinf(confidence).any():
             raise ValueError("Confidence values must not be infinite.")
-        gesture_conf, move_conf, motion_conf = confidence.T
+        gesture_conf, motion_conf = confidence.T
         has_predictions = any(np.isfinite(values).sum() >= 2 for values in confidence.T)
         if has_predictions:
             min_time, max_time = times.min(), times.max()
@@ -237,7 +237,7 @@ def _render_labeled_video(
                 frame = _draw_confidence_graph(
                     frame, graph_layout, min_time, max_time,
                     times, output_time, window_duration,
-                    motion_conf, gesture_conf, move_conf,
+                    motion_conf, gesture_conf,
                     motion_threshold, gesture_threshold
                 )
 
@@ -256,7 +256,7 @@ def _render_labeled_video(
     
     print(f"Video labeled at {output_fps}fps saved to {output_path}")
 
-def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, motion_conf, gesture_conf, move_conf, motion_threshold, gesture_threshold):
+def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, motion_conf, gesture_conf, motion_threshold, gesture_threshold):
     # Fixed y-axis parameters for absolute scale
     y_min = 0.0
     y_max = 1.0
@@ -327,9 +327,6 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
         if gesture_conf is not None:
             frame = _draw_confidence_line(frame, gesture_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(0, 204, 204))
         
-        if move_conf is not None:
-            frame = _draw_confidence_line(frame, move_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(255, 94, 98))
-        
         if motion_conf is not None:
             frame = _draw_confidence_line(frame, motion_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(200, 200, 200))
     
@@ -345,9 +342,7 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
     legend_y = graph_pos_y + graph_height + 15
     cv2.putText(frame, "G", (graph_pos_x + 5, legend_y), 
                 cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 204, 204), 1)
-    cv2.putText(frame, "M", (graph_pos_x + 25, legend_y), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 94, 98), 1)
-    cv2.putText(frame, "Motion", (graph_pos_x + 45, legend_y), 
+    cv2.putText(frame, "Motion", (graph_pos_x + 25, legend_y), 
                 cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
 
     return frame

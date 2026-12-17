@@ -17,16 +17,14 @@ class DIRS:
 class Labels:
     GESTURE = "Gesture"
     NOGESTURE = "NoGesture"
-    MOVE = "Move"
 
 # Color mapping for labels
 color_map = {
     Labels.NOGESTURE: (50, 50, 50),      # Dark gray
-    Labels.GESTURE: (0, 204, 204),        # Vibrant teal
-    Labels.MOVE: (255, 94, 98)            # Soft coral red
+    Labels.GESTURE: (0, 204, 204)         # Vibrant teal
 }
 
-LABELS_LITERAL = Literal[Labels.GESTURE, Labels.NOGESTURE, Labels.MOVE]
+LABELS_LITERAL = Literal[Labels.GESTURE, Labels.NOGESTURE]
 LABELS = get_args(LABELS_LITERAL)
 
 class PredictionColumns:
@@ -38,7 +36,6 @@ class PredictionColumns:
     MOTION_CONFIDENCE = "motion_confidence"
     GESTURE_CONFIDENCE = "gesture_confidence"
     NO_GESTURE_CONFIDENCE = "no_gesture_confidence"
-    MOVE_CONFIDENCE = "move_confidence"
     TIMESTAMP = "timestamp"
     FRAME = "frame"
     WALL_CLOCK_TIME = "wall_clock_time"
@@ -57,7 +54,6 @@ class Row:
     motion_confidence: float
     gesture_confidence: float
     no_gesture_confidence: float
-    move_confidence: float
     timestamp: Optional[float] = None
 
     def to_dict(self) -> dict:
@@ -68,7 +64,6 @@ class Row:
             PredictionColumns.MOTION_CONFIDENCE: self.motion_confidence,
             PredictionColumns.GESTURE_CONFIDENCE: self.gesture_confidence,
             PredictionColumns.NO_GESTURE_CONFIDENCE: self.no_gesture_confidence,
-            PredictionColumns.MOVE_CONFIDENCE: self.move_confidence,
             PredictionColumns.TIMESTAMP: self.timestamp
         }
 
@@ -102,6 +97,5 @@ class StatsKeys:
     MODEL_TYPE = "model_type"
     AVERAGE_MOTION = "average_motion"
     AVERAGE_GESTURE = "average_gesture"
-    AVERAGE_MOVE = "average_move"
     CNN_WEIGHT = "cnn_weight"
     LIGHTGBM_WEIGHT = "lgbm_weight"

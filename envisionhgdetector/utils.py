@@ -39,7 +39,6 @@ def create_segments(
     annotations: pd.DataFrame,
     min_gap_s: float,
     min_length_s: float,
-    segments_policy: Literal["combine", "separate"] = "separate",
 ) -> pd.DataFrame:
     """
     Create segments from frame-by-frame annotations, merging segments that are close in time.
@@ -49,9 +48,6 @@ def create_segments(
         min_gap_s: Minimum gap between segments in seconds. Segments with gaps smaller 
                   than this will be merged
         min_length_s: Minimum segment length in seconds
-        segments_policy: "separate" splits Gesture/Move transitions; "combine" groups
-            consecutive active rows and uses their majority label. Ties use
-            the first label returned by pandas mode().
 
     Segment endpoints are inclusive and use the last active sample's timestamp.
     A segment containing one sample therefore has zero duration.
@@ -61,9 +57,6 @@ def create_segments(
         segment_idx, prediction, and duration. Frame indices are taken from
         frame_index, not from DataFrame row positions.
     """
-    if segments_policy not in ("combine", "separate"):
-        raise ValueError("policy must be 'combine' or 'separate'.")
-    
     output_columns = [SegmentColumns.START_TIME, SegmentColumns.START_FRAME_IDX, SegmentColumns.END_TIME, SegmentColumns.END_FRAME_IDX, SegmentColumns.SEGMENT_IDX, SegmentColumns.PREDICTION, SegmentColumns.DURATION]
     if annotations.empty:
         print("Warning: Annotations DataFrame is empty. Returning empty segments DataFrame.")
@@ -74,38 +67,23 @@ def create_segments(
         raise ValueError(f"Annotations must contain '{PredictionColumns.FRAME_INDEX}'.")
 
     is_gesture = annotations[PredictionColumns.PREDICTION] == Labels.GESTURE
-    is_move = annotations[PredictionColumns.PREDICTION] == Labels.MOVE
-    is_any_gesture = is_gesture | is_move
-    if not is_any_gesture.any():
-        print("Warning: No gesture or move labels found in annotations. Returning empty segments DataFrame.")
+    if not is_gesture.any():
+        print("Warning: No gesture labels found in annotations. Returning empty segments DataFrame.")
         return pd.DataFrame(columns=output_columns)
 
-    if segments_policy == "combine":
-        changes = np.diff(is_any_gesture.astype(int), prepend=0)
-        start_idxs = np.where(changes == 1)[0]
-        # Falling edges point to the first inactive row.
-        end_idxs = np.where(changes == -1)[0] - 1
-        if len(start_idxs) > len(end_idxs):
-            end_idxs = np.append(end_idxs, len(annotations) - 1)
-    else:
-        active = is_any_gesture.to_numpy()
-        labels = annotations[PredictionColumns.PREDICTION].to_numpy()
-        label_changes = labels[1:] != labels[:-1] # compare consecutive labels
-        # Start indices are where we have an active label and either the previous label was inactive or the label changed.
-        start_idxs = np.flatnonzero(active & np.r_[True, label_changes])
-        # End indices are where we have an active label and either the next label is inactive or the label changes.
-        end_idxs = np.flatnonzero(active & np.r_[label_changes, True])
+    # A segment starts at an active row after an inactive one, and ends before the next inactive one.
+    changes = np.diff(is_gesture.astype(int), prepend=0, append=0)
+    start_idxs = np.flatnonzero(changes == 1)
+    end_idxs = np.flatnonzero(changes == -1) - 1
 
     initial_segments = []
     for start_idx, end_idx in zip(start_idxs, end_idxs):
-        segment_labels = annotations.iloc[start_idx:end_idx + 1][PredictionColumns.PREDICTION]
-        current_label = segment_labels.mode()[0] if segments_policy == "combine" else segment_labels.iloc[0]
         initial_segments.append({
             SegmentColumns.START_TIME: annotations.iloc[start_idx][PredictionColumns.TIMESTAMP],
             SegmentColumns.START_FRAME_IDX: annotations[PredictionColumns.FRAME_INDEX].iloc[start_idx],
             SegmentColumns.END_TIME: annotations.iloc[end_idx][PredictionColumns.TIMESTAMP],
             SegmentColumns.END_FRAME_IDX: annotations[PredictionColumns.FRAME_INDEX].iloc[end_idx],
-            SegmentColumns.PREDICTION: current_label,
+            SegmentColumns.PREDICTION: Labels.GESTURE,
         })
 
     if not initial_segments:
@@ -116,8 +94,7 @@ def create_segments(
     current_segment = initial_segments[0]
     for next_segment in initial_segments[1:]:
         time_gap = next_segment[SegmentColumns.START_TIME] - current_segment[SegmentColumns.END_TIME]
-        same_label = current_segment[SegmentColumns.PREDICTION] == next_segment[SegmentColumns.PREDICTION]
-        if time_gap <= min_gap_s and same_label:
+        if time_gap <= min_gap_s:
             current_segment[SegmentColumns.END_TIME] = next_segment[SegmentColumns.END_TIME]
             current_segment[SegmentColumns.END_FRAME_IDX] = next_segment[SegmentColumns.END_FRAME_IDX]
         else:
@@ -409,27 +386,11 @@ def create_elan_file(
 def get_prediction(
     no_gesture_confidence: float,
     gesture_confidence: float,
-    move_confidence: float,
     motion_threshold: float,
     gesture_threshold: float
 ) -> str:
     """Apply motion and gesture thresholds to confidence values."""
-    # TODO code seems messy. fix this
     has_motion = 1 - no_gesture_confidence
-    prediction = Labels.NOGESTURE
-    
-    if has_motion >= motion_threshold:
-        gesture_conf = gesture_confidence
-        move_conf = move_confidence
-        
-        valid_gestures = []
-        if gesture_conf >= gesture_threshold:
-            valid_gestures.append((Labels.GESTURE, gesture_conf))
-        if move_conf >= gesture_threshold:
-            valid_gestures.append((Labels.MOVE, move_conf))
-            
-        if valid_gestures:
-            prediction = max(valid_gestures, key=lambda x: x[1])[0]
-            
-    return prediction
-
+    if has_motion >= motion_threshold and gesture_confidence >= gesture_threshold:
+        return Labels.GESTURE
+    return Labels.NOGESTURE
