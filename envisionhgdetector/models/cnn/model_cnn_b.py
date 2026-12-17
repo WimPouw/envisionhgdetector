@@ -15,9 +15,9 @@ from envisionhgdetector.utils import check_enough_frames, create_segments, empty
 from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
 from .cnn_utils import build_cnn
-from .preprocessing import VideoProcessor
 from ..model_template import ModelTemplate
 from ...features.windowing import create_windows
+from ...mediapipe_processing import extract_video_features
 
 class CNNGestureModel(ModelTemplate):
     """
@@ -32,7 +32,6 @@ class CNNGestureModel(ModelTemplate):
             config: CNN_B_Config
         """
         self.config = config
-        self.video_processor = VideoProcessor(feature_set=config.feature_set)
         self.model = build_cnn(config.window_length, config.feature_set.width, config.model)
         self.load_weights(config.weights_path)
 
@@ -139,7 +138,13 @@ class CNNGestureModel(ModelTemplate):
         One additional issue: results_df currently uses frame_index, while the video path also has frame_indices. They are not necessarily the same thing. Later, you should map the feature-frame indices back to frame_indices before treating them as original video-frame indices.
         '''
         fps = get_video_fps(video_path)
-        features, timestamps, _, n_frames, n_sampled_frames = self.video_processor.process_video(video_path)
+        features, timestamps, _, n_frames, n_sampled_frames = extract_video_features(
+            video_path,
+            self.config.feature_set,
+            frame_step=max(1, round(fps / 25)),  # about 25 frames per second
+            min_detection_confidence=self.config.thresholds.mediapipe_min_detection_confidence,
+            min_tracking_confidence=self.config.thresholds.mediapipe_min_tracking_confidence,
+        )
         print(f"Extracted {len(features)} feature frames from video: {video_path}")
         check_enough_frames(n_sampled_frames, self.config.window_length)
 

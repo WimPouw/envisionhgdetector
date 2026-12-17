@@ -10,7 +10,6 @@ Window: 5 frames
 
 import warnings
 
-import cv2
 import pandas as pd
 import numpy as np
 from pathlib import Path
@@ -19,12 +18,15 @@ from collections import deque
 from tqdm import tqdm
 from envisionhgdetector.config_schema import LIGHTGBM_Config
 from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
-from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps, open_video
+from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps
 from .lightgbm_utils import expand_predictions_to_frames
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
-from ...features.frame_features import extract_world
-from ...mediapipe_processing import HolisticProcessor
+from ...features.registry import get_feature_set
+from ...mediapipe_processing import HolisticProcessor, extract_video_features
+
+# The engineered features are computed from windows of these
+LANDMARK_FRAMES = get_feature_set("world")
 
 class LightGBMGestureModel(ModelTemplate):
     """
@@ -100,38 +102,6 @@ class LightGBMGestureModel(ModelTemplate):
                 stacklevel=2,
             )
 
-    def extract_world_landmarks(
-        self,
-        frame: np.ndarray,
-        model_complexity: int = 1,
-        processor: Optional[HolisticProcessor] = None,
-    ) -> Optional[np.ndarray]:
-        """
-        Extract world landmarks from frame using MediaPipe Holistic.
-        
-        Returns:
-            Array of 92 features (23 landmarks × 4: x, y, z, visibility)
-            or None if pose not detected
-        """
-        if processor is None:
-            with HolisticProcessor(
-                static_image_mode=False,
-                model_complexity=model_complexity,
-                enable_segmentation=False,
-                smooth_landmarks=True,
-                min_detection_confidence=self.config.min_detection_confidence,
-                min_tracking_confidence=self.config.min_tracking_confidence,
-            ) as processor:
-                return self.extract_world_landmarks(frame, model_complexity, processor)
-
-        results = processor.process_frame(frame, readonly=True)
-        
-        height, width = frame.shape[:2]
-        features = extract_world(results, width, height)
-        if features is None:
-            return None
-        return np.array(features, dtype=np.float32)
-    
     def predict(self, features: np.ndarray) -> np.ndarray:
         """
         Run inference on input features.
@@ -146,11 +116,11 @@ class LightGBMGestureModel(ModelTemplate):
             raise ValueError(f"Expected features of shape (n_windows, {self.n_features}), got {features.shape}.")
         return self.model.predict(self.scaler.transform(features))
     
-    def extract_features_from_frame(
-        self, frame: np.ndarray, processor: Optional[HolisticProcessor] = None
-    ) -> Optional[np.ndarray]:
-        """Like extract_features_from_landmarks, for a video frame (BGR)."""
-        return self.extract_features_from_landmarks(self.extract_world_landmarks(frame, processor=processor))
+    def extract_features_from_frame(self, frame: np.ndarray, processor: HolisticProcessor) -> Optional[np.ndarray]:
+        """Like extract_features_from_landmarks, for a video frame (BGR). Used for realtime detection."""
+        height, width = frame.shape[:2]
+        landmarks = LANDMARK_FRAMES.extract(processor.process_frame(frame), width, height)
+        return self.extract_features_from_landmarks(None if landmarks is None else np.array(landmarks, dtype=np.float32))
 
     def extract_features_from_landmarks(self, landmarks: Optional[np.ndarray]) -> Optional[np.ndarray]:
         """
@@ -245,85 +215,58 @@ class LightGBMGestureModel(ModelTemplate):
         self,
         video_path: str | Path,
         stride: int = 1,
-        model_complexity: int = 1,
     ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray]:
-        """LightGBM prediction method with CNN-compatible output."""
+        """LightGBM prediction method with CNN-compatible output. stride skips video frames."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
         fps = get_video_fps(video_path)
-        with open_video(video_path) as cap:
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-
-        print(f"Processing video with LightGBM: {fps:.1f}fps, {total_frames} frames")
+        landmarks_per_frame, timestamps, frame_indices, total_frames, n_sampled_frames = extract_video_features(
+            video_path,
+            LANDMARK_FRAMES,
+            frame_step=stride,
+            min_detection_confidence=self.config.min_detection_confidence,
+            min_tracking_confidence=self.config.min_tracking_confidence,
+        )
+        print(f"Extracted landmarks of {len(landmarks_per_frame)} frames from video: {video_path} ({fps:.1f}fps, {total_frames} frames)")
+        check_enough_frames(n_sampled_frames, self.window_size)
 
         self.reset_buffer()
         predictions = []
-        frame_number = 0
         valid_features = []  # Store extracted features for compatibility
         valid_timestamps = []
-        
-        with open_video(video_path) as cap, HolisticProcessor(
-            static_image_mode=False,
-            model_complexity=model_complexity,
-            enable_segmentation=False,
-            smooth_landmarks=True,
-            min_detection_confidence=self.config.min_detection_confidence,
-            min_tracking_confidence=self.config.min_tracking_confidence,
-        ) as processor:
-            progress_bar = tqdm(total=total_frames or None, desc="Processing video frames", unit="frame")
-            while True:
-                ret, frame = cap.read()
-                if not ret:
-                    break
-                progress_bar.update(1)
 
-                # Skip frames based on stride
-                if frame_number % stride != 0:
-                    frame_number += 1
-                    continue
+        for landmarks, timestamp, frame_number in zip(landmarks_per_frame, timestamps, frame_indices):
+            features = self.extract_features_from_landmarks(np.array(landmarks, dtype=np.float32))
+            if features is not None:
+                # Store for compatibility
+                valid_features.append(features.tolist())
+                valid_timestamps.append(timestamp)
 
-                timestamp = frame_number / fps
+                # Get prediction
+                pred_probs = self.predict(features.reshape(1, -1))[0]
+                predicted_class = np.argmax(pred_probs)
+                confidence = pred_probs[predicted_class]
 
-                # Extract features using LightGBM model
-                features = self.extract_features_from_frame(frame, processor=processor)
+                # Convert to gesture name
+                gesture_name = self.gesture_labels[predicted_class]
 
-                if features is not None:
-                    # Store for compatibility
-                    valid_features.append(features.tolist())
-                    valid_timestamps.append(timestamp)
+                # Convert LightGBM output to align witht he CNN format
+                if gesture_name == Labels.NOGESTURE:
+                    gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence
+                    nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
+                else:
+                    gesture_conf = confidence
+                    nogesture_conf = 1-confidence
 
-                    # Get prediction
-                    pred_probs = self.predict(features.reshape(1, -1))[0]
-                    predicted_class = np.argmax(pred_probs)
-                    confidence = pred_probs[predicted_class]
-
-                    # Convert to gesture name
-                    gesture_name = self.gesture_labels[predicted_class]
-
-                    # Convert LightGBM output to align witht he CNN format
-                    if gesture_name == Labels.NOGESTURE:
-                        gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence
-                        nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
-                    else:
-                        gesture_conf = confidence
-                        nogesture_conf = 1-confidence
-
-                    predictions.append(Row(
-                        frame_index=frame_number,
-                        prediction=gesture_name,
-                        confidence=confidence,
-                        motion_confidence=gesture_conf,
-                        gesture_confidence=gesture_conf,
-                        no_gesture_confidence=nogesture_conf,
-                        timestamp=timestamp
-                    ))
-
-                frame_number += 1
-            progress_bar.close()
-
-        check_enough_frames((frame_number + stride - 1) // stride, self.window_size)
-        if total_frames <= 0:  # not every file states its length
-            total_frames = frame_number
+                predictions.append(Row(
+                    frame_index=frame_number,
+                    prediction=gesture_name,
+                    confidence=confidence,
+                    motion_confidence=gesture_conf,
+                    gesture_confidence=gesture_conf,
+                    no_gesture_confidence=nogesture_conf,
+                    timestamp=timestamp
+                ))
 
         # Convert to DataFrame
         # vars is to convert to dict . TODO maybe add this as a method to Row class

@@ -119,10 +119,6 @@ class RealtimeGestureDetector:
 
             self.model.reset_buffer()
             with HolisticProcessor(
-                model_complexity=1,
-                static_image_mode=False,
-                enable_segmentation=False,
-                smooth_landmarks=True,
                 min_detection_confidence=self.model.config.min_detection_confidence,
                 min_tracking_confidence=self.model.config.min_tracking_confidence,
             ) as processor:
