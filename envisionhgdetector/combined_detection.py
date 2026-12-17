@@ -11,12 +11,6 @@ from envisionhgdetector.utils import create_elan_file, create_segments, process_
 # TODO - create elan checks if model column exists and creates separate tiers for each model (CNN, LightGBM)
 # do we implement that?
 
-'''
-The distinction is that preprocessing can skip source frames, while CNN assigns sequential indices 0…len(features)-1 and ignores the returned source frame_indices. LightGBM expands its output to every original video frame.
-For example, if source frame 2 is skipped, CNN's index 2 represents source frame 3. The new strict merge rejects unequal frame sets; the previous outer merge continued, but could already align the wrong frames. So the alignment problem predates this change; rejecting unequal sets is the new behavior. If every source frame produces features, the indices match.
-
-'''
-
 class CombinedGestureDetector:
     """
     A combined gesture detector that merges predictions from CNN and LightGBM models.
@@ -215,8 +209,6 @@ class CombinedGestureDetector:
             stride=stride,
             fps=fps,
         )
-        cnn_results = cnn_results.copy()
-        cnn_results["timestamp"] = cnn_results["frame_index"] / fps
 
         lgbm_results = self.lgbm_detector.model.predict_video_from_landmarks(
             landmarks,
@@ -250,7 +242,7 @@ class CombinedGestureDetector:
         Both models must provide predictions for the same unique frame indices.
         Rows are aligned by ``frame_index`` regardless of their input order.
 
-        The canonical output columns match ``state.Row``. Model-prefixed columns
+        The canonical output columns match ``utils.create_predictions``. Model-prefixed columns
         are retained so callers can compare the individual predictions.
         """
         if cnn_weight < 0 or lgbm_weight < 0 or cnn_weight + lgbm_weight == 0:

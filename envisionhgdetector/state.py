@@ -1,5 +1,3 @@
-from typing import Optional
-from dataclasses import dataclass
 from typing import Literal, get_args
 
 class DIRS:
@@ -42,27 +40,6 @@ class PredictionColumns:
     THRESHOLD = "threshold"
     PREDICTION_AVAILABLE = "prediction_available"
     SOURCE_FRAME_INDEX = "frame_idx"
-
-# TODO - how do i join these 2
-# maybe init and get names function or smth
-@dataclass
-class Row:
-    frame_index: int
-    prediction: LABELS_LITERAL
-    confidence: float
-    gesture_confidence: float
-    no_gesture_confidence: float
-    timestamp: Optional[float] = None
-
-    def to_dict(self) -> dict:
-        return {
-            PredictionColumns.FRAME_INDEX: self.frame_index,
-            PredictionColumns.PREDICTION: self.prediction,
-            PredictionColumns.CONFIDENCE: self.confidence,
-            PredictionColumns.GESTURE_CONFIDENCE: self.gesture_confidence,
-            PredictionColumns.NO_GESTURE_CONFIDENCE: self.no_gesture_confidence,
-            PredictionColumns.TIMESTAMP: self.timestamp
-        }
 
 class SegmentColumns:
     """Canonical segment DataFrame column names."""

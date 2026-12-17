@@ -6,8 +6,8 @@ from typing import Dict, List, Optional, Tuple
 
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.default_config import load_model_config
-from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames
-from envisionhgdetector.utils import create_elan_file, process_each_file, return_path
+from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames, PredictionColumns, StatsKeys
+from envisionhgdetector.utils import create_elan_file, create_segments, process_each_file, return_path
 from envisionhgdetector import CNNGestureModel, LightGBMGestureModel
 
 
@@ -51,7 +51,28 @@ class GestureDetector():
         print(f"Initialized {self.model_type} gesture detector")
                 
     def predict_video(self, video_path: str | Path, stride: int = 1) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
-        return self.model.predict_video(video_path, stride)
+        """Predict a video with one row per video frame.
+
+        Returns:
+            Predictions, statistics, segments, features of the model, and the times of the features
+        """
+        predictions, features, timestamps = self.model.predict_video(video_path, stride)
+
+        # Frames without a prediction, e.g. without a person, do not end a gesture.
+        segments = create_segments(
+            predictions[predictions[PredictionColumns.PREDICTION_AVAILABLE]],
+            min_gap_s=self.thresholds.min_gap_s,
+            min_length_s=self.thresholds.min_length_s,
+        )
+        print(f"Created {len(segments)} segments from predictions.")
+
+        stats = {
+            StatsKeys.AVERAGE_GESTURE: float(predictions[PredictionColumns.GESTURE_CONFIDENCE].mean()),
+            StatsKeys.MODEL_TYPE: self.model_type,
+        }
+        if self.model_type == ModelNames.LIGHTGBM:
+            stats["lightgbm_features"] = len(features)
+        return predictions, stats, segments, features, timestamps
 
     def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float) -> pd.DataFrame:
         return self.model.predict_video_from_landmarks(landmarks_per_frame, fps)

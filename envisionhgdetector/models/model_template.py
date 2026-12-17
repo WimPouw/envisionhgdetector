@@ -32,29 +32,22 @@ class ModelTemplate(ABC):
     def predict_video_from_landmarks(
         self, landmarks_per_frame: np.ndarray, fps: float, stride: int = 1
     ) -> pd.DataFrame:
-        """Return timestamped predictions from pre-extracted landmarks.
+        """Return predictions from pre-extracted landmarks, as made by ``utils.create_predictions``.
 
-        ``fps`` is the source frame rate and ``stride`` is the sampling step.
-        The result should use the columns in ``state.PredictionColumns``:
-        frame_index, prediction, confidence, gesture_confidence,
-        no_gesture_confidence, timestamp.
+        ``fps`` is the frame rate of the video. ``stride`` is the step between windows (CNN) or
+        between the frames that are used (LightGBM).
         Raise an error if there are fewer frames than the model needs.
         """
 
     @abstractmethod
     def predict_video(
         self, video_path: str | Path, stride: int = 1
-    ) -> tuple[pd.DataFrame, dict[str, Any], pd.DataFrame, np.ndarray, list[float]]:
-        """Process a video and return predictions, statistics, segments, features, timestamps.
+    ) -> tuple[pd.DataFrame, Any, list[float]]:
+        """Return the predictions of a video, the features of the model, and their times in seconds.
 
-        Predictions use ``state.PredictionColumns``. Segments use start_time,
-        end_time, labelid, label, and duration. ``features`` contains the
-        extracted model features; ``timestamps`` identifies their source times
-        in seconds.
+        The predictions are made by ``utils.create_predictions``, so all models give the same columns
+        and one row per video frame. The detector makes the segments and statistics from them.
 
         Raise an error if the video cannot be read or is too short. A video without
-        enough frames that show a person is a normal result: see ``utils.empty_predictions``.
+        enough frames that show a person is a normal result: every frame is NoGesture.
         """
-
-
-

@@ -13,13 +13,12 @@ import warnings
 import pandas as pd
 import numpy as np
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import List, Optional, Sequence, Tuple
 from collections import deque
 from tqdm import tqdm
 from envisionhgdetector.config_schema import LIGHTGBM_Config
-from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
-from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps
-from .lightgbm_utils import expand_predictions_to_frames
+from envisionhgdetector.state import Labels
+from envisionhgdetector.utils import check_enough_frames, create_predictions, get_prediction, get_video_fps
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
 from ...features.registry import get_feature_set
@@ -143,159 +142,68 @@ class LightGBMGestureModel(ModelTemplate):
         """Clear the landmark buffer."""
         self.landmarks_buffer.clear()
     
+    def _predict_frames(
+        self, landmarks_per_frame: Sequence[Optional[np.ndarray]]
+    ) -> Tuple[np.ndarray, List[int], List[str], np.ndarray]:
+        """Predict every window of consecutive frames. The result belongs to the last frame of the window.
+
+        Returns:
+            The features of the windows, the position in landmarks_per_frame of the last frame of each
+            window, and the label and gesture probability of each window
+        """
+        self.reset_buffer()
+        features, positions = [], []
+        for position, landmarks in enumerate(tqdm(landmarks_per_frame, desc="Computing features", unit="frame")):
+            window_features = self.extract_features_from_landmarks(landmarks)
+            if window_features is not None:
+                features.append(window_features)
+                positions.append(position)
+        if not features:
+            print(f"Only {len(self.landmarks_buffer)} frames show a person, {self.window_size} are needed for a prediction. No gestures detected.")
+            return np.array([]), [], [], np.array([])
+
+        features = np.array(features)
+        probabilities = self.predict(features)[:, self.gesture_labels.index(Labels.GESTURE)]
+        labels = [get_prediction(probability, self.config.thresholds.gesture_threshold) for probability in probabilities]
+        return features.astype(float), positions, labels, probabilities  # the features file is float64
+
     def predict_video_from_landmarks(
         self,
         landmarks_per_frame: np.ndarray,
         fps: float,
         stride: int = 1,
     ) -> pd.DataFrame:
-        """LightGBM prediction from landmarks method with CNN-compatible output."""
-        if fps <= 0:
-            raise ValueError("fps must be greater than zero.")
+        """Predict from landmarks with one row per video frame. stride skips frames."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
-
-        self.reset_buffer()
-        
-        predictions = []
         sampled_landmarks = landmarks_per_frame[::stride]
         check_enough_frames(len(sampled_landmarks), self.window_size)
 
-        for sampled_frame_number, landmarks in enumerate(
-            tqdm(sampled_landmarks, desc="Predicting from landmarks", unit="frame")
-        ):
-            frame_number = sampled_frame_number * stride
-            timestamp = frame_number / fps
-            features = self.extract_features_from_landmarks(landmarks)
-            if features is not None:
-                try:
-                    pred_probs = self.predict(features.reshape(1, -1))[0]
-                except Exception as e:
-                    raise RuntimeError(f"Prediction failed for frame {frame_number} at timestamp {timestamp:.2f}s: \n{e}")
-                
-                predicted_class = np.argmax(pred_probs)
-                confidence = pred_probs[predicted_class]
-                
-                # Convert to gesture name
-                gesture_name = self.gesture_labels[predicted_class]
-
-                # Convert LightGBM output to align witht he CNN format
-                if gesture_name == Labels.NOGESTURE:
-                    gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence                   
-                    nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
-                elif gesture_name == Labels.GESTURE:
-                    gesture_conf = confidence
-                    nogesture_conf = 1-confidence
-                else:
-                    raise ValueError(f"Unexpected gesture name '{gesture_name}' for frame {frame_number} at timestamp {timestamp:.2f}s")
-                    
-            else:
-                nogesture_conf = 1.0
-                gesture_conf = 0.0
-
-            prediction = get_prediction(gesture_conf, self.config.thresholds.gesture_threshold)
-            predictions.append(Row(
-                frame_index=frame_number,
-                prediction=prediction,
-                confidence=gesture_conf,
-                gesture_confidence=gesture_conf,
-                no_gesture_confidence=nogesture_conf,
-                timestamp=timestamp
-            ))
-
-        return pd.DataFrame(vars(prediction) for prediction in predictions)
+        _, positions, labels, probabilities = self._predict_frames(sampled_landmarks)
+        frame_indices = [position * stride for position in positions]
+        return create_predictions(len(landmarks_per_frame), fps, stride, frame_indices, labels, probabilities)
 
     def predict_video(
         self,
         video_path: str | Path,
         stride: int = 1,
-    ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray]:
-        """LightGBM prediction method with CNN-compatible output. stride skips video frames."""
+    ) -> Tuple[pd.DataFrame, np.ndarray, List[float]]:
+        """Predict a video. stride skips frames."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
         fps = get_video_fps(video_path)
-        landmarks_per_frame, timestamps, frame_indices, total_frames, n_sampled_frames = extract_video_features(
+        landmarks_per_frame, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             LANDMARK_FRAMES,
             frame_step=stride,
             min_detection_confidence=self.config.min_detection_confidence,
             min_tracking_confidence=self.config.min_tracking_confidence,
         )
-        print(f"Extracted landmarks of {len(landmarks_per_frame)} frames from video: {video_path} ({fps:.1f}fps, {total_frames} frames)")
+        print(f"Extracted landmarks of {len(landmarks_per_frame)} frames from video: {video_path} ({fps:.1f}fps, {n_frames} frames)")
         check_enough_frames(n_sampled_frames, self.window_size)
 
-        self.reset_buffer()
-        predictions = []
-        valid_features = []  # Store extracted features for compatibility
-        valid_timestamps = []
-
-        for landmarks, timestamp, frame_number in zip(landmarks_per_frame, timestamps, frame_indices):
-            features = self.extract_features_from_landmarks(np.array(landmarks, dtype=np.float32))
-            if features is not None:
-                # Store for compatibility
-                valid_features.append(features.tolist())
-                valid_timestamps.append(timestamp)
-
-                # Get prediction
-                pred_probs = self.predict(features.reshape(1, -1))[0]
-                predicted_class = np.argmax(pred_probs)
-                confidence = pred_probs[predicted_class]
-
-                # Convert to gesture name
-                gesture_name = self.gesture_labels[predicted_class]
-
-                # Convert LightGBM output to align witht he CNN format
-                if gesture_name == Labels.NOGESTURE:
-                    gesture_conf = 1-confidence # gesture confidence is the 1-no gesture confidence
-                    nogesture_conf = confidence # no gesture confidence is the confidence of the no gesture class
-                else:
-                    gesture_conf = confidence
-                    nogesture_conf = 1-confidence
-
-                predictions.append(Row(
-                    frame_index=frame_number,
-                    prediction=gesture_name,
-                    confidence=confidence,
-                    gesture_confidence=gesture_conf,
-                    no_gesture_confidence=nogesture_conf,
-                    timestamp=timestamp
-                ))
-
-        # Convert to DataFrame
-        # vars is to convert to dict . TODO maybe add this as a method to Row class
-        # sparse_results_df = pd.DataFrame(vars(p) for p in predictions)
-        sparse_results_df = pd.DataFrame([prediction.to_dict() for prediction in predictions])
-        
-        if sparse_results_df.empty:
-            print(f"Only {len(self.landmarks_buffer)} frames show a person, {self.window_size} are needed for a prediction. No gestures detected.")
-            sparse_results_df = empty_predictions(0, fps)
-        
-        print(f"Generated predictions for {len(sparse_results_df)} frames out of {total_frames} total frames.")
-        # Apply thresholds (reuse existing logic)
-        sparse_results_df[PredictionColumns.PREDICTION] = [
-            get_prediction(gesture, self.config.thresholds.gesture_threshold)
-            for gesture in sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE]
-        ]
-        print(f"Applied gesture_threshold={self.config.thresholds.gesture_threshold}")
-
-        # Create segments
-        segments = create_segments(
-            sparse_results_df,
-            min_gap_s=self.config.thresholds.min_gap_s,
-            min_length_s=self.config.thresholds.min_length_s
+        features, positions, labels, probabilities = self._predict_frames(np.array(landmarks_per_frame, dtype=np.float32))
+        predictions = create_predictions(
+            n_frames, fps, stride, [frame_indices[position] for position in positions], labels, probabilities
         )
-        print(f"Created {len(segments)} segments based on predictions.")
-
-        # Calculate statistics
-        stats = {
-            'average_gesture': float(sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE].mean()),
-            'model_type': ModelNames.LIGHTGBM,
-            'lightgbm_features': len(valid_features)
-        }
-        
-        results_df = expand_predictions_to_frames(
-            sparse_results_df,
-            total_frames,
-            fps
-        )
-        return results_df, stats, segments, np.array(valid_features), valid_timestamps
+        return predictions, features, [timestamps[position] for position in positions]

@@ -9,11 +9,11 @@ Best model: World landmarks (92 features) with residual CNN blocks.
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from typing import Tuple, Dict, List
+from typing import List, Tuple
 
-from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps
+from envisionhgdetector.utils import check_enough_frames, create_predictions, get_prediction, get_video_fps
 from envisionhgdetector.config_schema import CNN_B_Config
-from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
+from envisionhgdetector.state import Labels
 from .cnn_utils import build_cnn
 from ..model_template import ModelTemplate
 from ...features.windowing import create_windows
@@ -60,81 +60,53 @@ class CNNGestureModel(ModelTemplate):
         """
         return self.model.predict(features, verbose=0)
     
-    def predict_video_from_landmarks(self, features: np.ndarray, fps:float, stride: int = 1) -> pd.DataFrame:
-        # TODO
-        '''
-        Behaviorally, this is per-feature-frame majority voting, not per-original-video-frame prediction. Frames that are not represented in features cannot be recovered by this method alone.
-        '''
-        """Predict one binary label for every extracted feature frame."""
-        check_enough_frames(len(features), self.config.window_length)
+    def _predict_frames(self, features: List[List[float]], stride: int) -> Tuple[np.ndarray, np.ndarray]:
+        """Return the label and the gesture probability of every row of features.
+
+        The label is the majority vote of the windows that contain the frame, and the probability is
+        their mean. So the two can disagree if some windows are above the threshold and some below.
+        A frame in no window (only possible if stride > 1) has the probability NaN.
+        """
+        if stride < 1:
+            raise ValueError("stride must be at least 1.")
         windows = create_windows(features, self.config.window_length, stride)
+        window_probabilities = self.model.predict(windows).reshape(-1).astype(float)
 
-        window_predictions = self.model.predict(windows).reshape(-1)
-
-        frame_votes = [[] for _ in range(len(features))]
-        frame_probability_sums = np.zeros(len(features), dtype=float)
-        frame_vote_counts = np.zeros(len(features), dtype=np.int64)
-
-        for window_index, gesture_probability in enumerate(window_predictions):
+        n_windows = np.zeros(len(features))
+        gesture_votes = np.zeros(len(features))
+        probability_sums = np.zeros(len(features))
+        for window_index, probability in enumerate(window_probabilities):
             start = window_index * stride
-            end = start + self.config.window_length
-            gesture_probability = float(gesture_probability)
+            frames = slice(start, start + self.config.window_length)
+            n_windows[frames] += 1
+            probability_sums[frames] += probability
+            if get_prediction(probability, self.config.thresholds.gesture_threshold) == Labels.GESTURE:
+                gesture_votes[frames] += 1
 
-            label = get_prediction(gesture_probability, self.config.thresholds.gesture_threshold)
+        labels = np.where(gesture_votes > n_windows / 2, Labels.GESTURE, Labels.NOGESTURE)  # a tie is NoGesture
+        probabilities = np.full(len(features), np.nan)
+        np.divide(probability_sums, n_windows, out=probabilities, where=n_windows > 0)
+        return labels, probabilities
 
-            for frame_index in range(start, min(end, len(features))):
-                frame_votes[frame_index].append(label)
-                frame_probability_sums[frame_index] += gesture_probability
-                frame_vote_counts[frame_index] += 1
-
-        frame_probabilities = np.zeros(len(features), dtype=float)
-        valid_frames = frame_vote_counts > 0
-        frame_probabilities[valid_frames] = (
-            frame_probability_sums[valid_frames] / frame_vote_counts[valid_frames]
-        )
-
-        frame_predictions = []
-        for votes in frame_votes:
-            if not votes:
-                frame_predictions.append(Labels.NOGESTURE)  # Default to NoGesture if no votes
-                continue
-
-            gesture_votes = votes.count(Labels.GESTURE)
-            no_gesture_votes = votes.count(Labels.NOGESTURE)
-            frame_predictions.append(
-                Labels.GESTURE if gesture_votes > no_gesture_votes else Labels.NOGESTURE
-            )
-
-        all_predictions = []
-        for frame_idx, prediction in enumerate(frame_predictions):
-            all_predictions.append(Row(
-                frame_index=frame_idx,
-                prediction=prediction,
-                confidence=frame_probabilities[frame_idx],
-                gesture_confidence= frame_probabilities[frame_idx],
-                no_gesture_confidence=1.0 - frame_probabilities[frame_idx],
-                timestamp=frame_idx / fps,
-            ))
-
-        results = pd.DataFrame([vars(row) for row in all_predictions])
-
-        return results
+    def predict_video_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float, stride: int = 1) -> pd.DataFrame:
+        """Predict from landmarks with one row per video frame. stride is the step between windows."""
+        n_frames = len(landmarks_per_frame)
+        check_enough_frames(n_frames, self.config.window_length)
+        labels, probabilities = self._predict_frames(landmarks_per_frame, stride)
+        return create_predictions(n_frames, fps, 1, range(n_frames), labels, probabilities)
 
     def predict_video(
         self,
         video_path: str | Path,
         stride: int = 1
-    ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray, List[float]]:
-        """Predict video labels with the binary CNN-B model."""
-        # TODO
-        '''
-        One additional issue: results_df currently uses frame_index, while the video path also has frame_indices. They are not necessarily the same thing. Later, you should map the feature-frame indices back to frame_indices before treating them as original video-frame indices.
-        '''
+    ) -> Tuple[pd.DataFrame, List[List[float]], List[float]]:
+        """Predict a video. stride is the step between windows."""
         fps = get_video_fps(video_path)
-        features, timestamps, _, n_frames, n_sampled_frames = extract_video_features(
+        frame_step = max(1, round(fps / 25))  # about 25 frames per second
+        features, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             self.config.feature_set,
-            frame_step=max(1, round(fps / 25)),  # about 25 frames per second
+            frame_step=frame_step,
             min_detection_confidence=self.config.thresholds.mediapipe_min_detection_confidence,
             min_tracking_confidence=self.config.thresholds.mediapipe_min_tracking_confidence,
         )
@@ -143,24 +115,8 @@ class CNNGestureModel(ModelTemplate):
 
         if len(features) < self.config.window_length:
             print(f"Only {len(features)} frames show a person, {self.config.window_length} are needed for a prediction. No gestures detected.")
-            results_df = empty_predictions(n_frames, fps)
+            predictions = create_predictions(n_frames, fps, frame_step, [], [], [])
         else:
-            results_df = self.predict_video_from_landmarks(features, fps, stride)
-            results_df[PredictionColumns.TIMESTAMP] = np.asarray(timestamps)
-
-        print("Creating Segments")
-        segments = create_segments(
-            results_df,
-            min_gap_s=self.config.thresholds.min_gap_s,
-            min_length_s=self.config.thresholds.min_length_s
-        )
-
-        print(f"Created {len(segments)} segments from predictions.")
-
-        print('Creating Statistics')
-        stats = {
-            'average_gesture': float(results_df[PredictionColumns.GESTURE_CONFIDENCE].mean()),
-            'model_type': ModelNames.CNN_B,
-        }
-
-        return results_df, stats, segments, features, timestamps
+            labels, probabilities = self._predict_frames(features, stride)
+            predictions = create_predictions(n_frames, fps, frame_step, frame_indices, labels, probabilities)
+        return predictions, features, timestamps

@@ -7,7 +7,7 @@ import pandas as pd
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Literal
+from typing import Callable, Dict, Iterable, Literal, Sequence
 from tqdm import tqdm
 from .state import DIRS, Labels, SegmentColumns, PredictionColumns
 
@@ -269,22 +269,49 @@ def check_enough_frames(n_frames: int, window_length: int) -> None:
     """Raise if a video is too short for one window.
 
     n_frames counts all frames given to the model, with or without a person. Enough frames, but too
-    few that show a person, is not an error: see empty_predictions.
+    few that show a person, is not an error: every frame is then NoGesture.
     """
     if n_frames < window_length:
         raise ValueError(f"Too short: {n_frames} usable frames, but the model needs at least {window_length}.")
 
-def empty_predictions(n_frames: int, fps: float) -> pd.DataFrame:
-    """Result of a video without enough frames that show a person: NoGesture and no confidence values."""
+def create_predictions(
+    n_frames: int,
+    fps: float,
+    frame_step: int,
+    frame_indices: Sequence[int],
+    labels: Sequence[str],
+    gesture_probabilities: Sequence[float],
+) -> pd.DataFrame:
+    """Return the predictions of a video, with one row per video frame. All models use this format.
+
+    Args:
+        n_frames: Number of frames of the video
+        fps: Frame rate of the video
+        frame_step: The model used every frame_step-th frame. The frames it skipped get the result
+            of the last frame before them that it looked at.
+        frame_indices: Positions in the video of the frames that have a result
+        labels: Label of these frames
+        gesture_probabilities: Gesture probability of these frames, NaN if there is none
+
+    A frame without a result, e.g. because no person was found, is NoGesture, with empty
+    confidence values and prediction_available = False. confidence is the probability of the label.
+    """
+    if not fps > 0:
+        raise ValueError(f"fps must be greater than zero, got {fps}.")
     frame_index = np.arange(n_frames, dtype=np.int64)
+    used_frames = frame_index // frame_step * frame_step
+    labels = pd.Series(labels, index=frame_indices, dtype=object).reindex(used_frames).to_numpy()
+    gesture = pd.Series(gesture_probabilities, index=frame_indices, dtype=float).reindex(used_frames).to_numpy()
+    available = ~np.isnan(gesture)
+    labels = np.where(available, labels, Labels.NOGESTURE)
     return pd.DataFrame({
         PredictionColumns.FRAME_INDEX: frame_index,
-        PredictionColumns.PREDICTION: Labels.NOGESTURE,
-        PredictionColumns.CONFIDENCE: np.nan,
-        PredictionColumns.GESTURE_CONFIDENCE: np.nan,
-        PredictionColumns.NO_GESTURE_CONFIDENCE: np.nan,
         PredictionColumns.TIMESTAMP: frame_index / fps,
-        PredictionColumns.PREDICTION_AVAILABLE: False,
+        PredictionColumns.PREDICTION: labels,
+        PredictionColumns.CONFIDENCE: np.where(labels == Labels.GESTURE, gesture, 1 - gesture),
+        PredictionColumns.GESTURE_CONFIDENCE: gesture,
+        PredictionColumns.NO_GESTURE_CONFIDENCE: 1 - gesture,
+        PredictionColumns.PREDICTION_AVAILABLE: available,
     })
 
 def process_each_file(paths: Iterable[Path], process_file: Callable[[Path], Dict], output_folder: Path) -> Dict[Path, Dict]:
