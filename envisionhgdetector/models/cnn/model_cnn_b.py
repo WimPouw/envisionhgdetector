@@ -16,7 +16,7 @@ from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import Labels
 from .cnn_utils import build_cnn
 from ..model_template import ModelTemplate
-from ...features.windowing import create_windows
+from ...features.windowing import create_windows, get_frame_step
 from ...mediapipe_processing import extract_video_features
 
 class CNNGestureModel(ModelTemplate):
@@ -91,9 +91,11 @@ class CNNGestureModel(ModelTemplate):
     def predict_video_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float, stride: int = 1) -> pd.DataFrame:
         """Predict from landmarks with one row per video frame. stride is the step between windows."""
         n_frames = len(landmarks_per_frame)
-        check_enough_frames(n_frames, self.config.window_length)
-        labels, probabilities = self._predict_frames(landmarks_per_frame, stride)
-        return create_predictions(n_frames, fps, 1, range(n_frames), labels, probabilities)
+        frame_step = get_frame_step(fps, self.config.target_fps)
+        used_landmarks = landmarks_per_frame[::frame_step]
+        check_enough_frames(len(used_landmarks), self.config.window_length)
+        labels, probabilities = self._predict_frames(used_landmarks, stride)
+        return create_predictions(n_frames, fps, frame_step, range(0, n_frames, frame_step), labels, probabilities)
 
     def predict_video(
         self,
@@ -102,7 +104,7 @@ class CNNGestureModel(ModelTemplate):
     ) -> Tuple[pd.DataFrame, List[List[float]], List[float]]:
         """Predict a video. stride is the step between windows."""
         fps = get_video_fps(video_path)
-        frame_step = max(1, round(fps / 25))  # about 25 frames per second
+        frame_step = get_frame_step(fps, self.config.target_fps)
         features, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             self.config.feature_set,

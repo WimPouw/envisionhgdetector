@@ -24,6 +24,8 @@ class RealtimeGestureDetector:
         """Initialize real-time detector with LightGBM model and refinement parameters."""        
         # Force LightGBM model
         self.model = GestureDetector(model_type=ModelNames.LIGHTGBM).model # run with default LightGBM model
+        if self.model.config.target_fps is not None:
+            raise ValueError("Realtime detection uses every camera frame, so it needs a model with target_fps: null. Ex: LightGBM")
         self.confidence_threshold = confidence_threshold
         self.min_gap_s = min_gap_s
         self.min_length_s = min_length_s

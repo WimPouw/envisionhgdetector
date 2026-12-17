@@ -20,11 +20,12 @@ import numpy as np
 from sklearn.preprocessing import StandardScaler
 
 from ...features.registry import FeatureSet
+from ...features.windowing import check_target_fps
 
 
 @dataclass
 class SavedModel:
-    """Content of a model file. The last three values are None if the file does not state them."""
+    """Content of a model file. The last four values are None if the file does not state them."""
 
     model: lgb.Booster
     scaler: StandardScaler
@@ -32,6 +33,7 @@ class SavedModel:
     feature_set: Optional[str]
     feature_version: Optional[int]
     window_length: Optional[int]  # if None, the value in the config is used, with a warning
+    target_fps: Optional[float]  # None: every frame, or not stated (old files)
 
 
 def save_model(
@@ -41,6 +43,7 @@ def save_model(
     class_labels: Sequence[str],
     feature_set: FeatureSet,
     window_length: int,
+    target_fps: Optional[float],
 ) -> None:
     """Save a trained model.
 
@@ -59,12 +62,18 @@ def save_model(
         raise ValueError(f"The model has {model.num_model_per_iteration()} outputs, but there are {len(class_labels)} labels.")
     if not isinstance(window_length, int) or window_length < 1:
         raise ValueError(f"window_length must be a positive whole number, got {window_length!r}.")
+    check_target_fps(target_fps)
     if scaler.mean_ is None or scaler.scale_ is None:
         raise ValueError("The scaler must use both the mean and the standard deviation.")
 
     content = {
         "class_labels": [str(label) for label in class_labels],
-        "features": {"set": feature_set.name, "version": feature_set.version, "window_length": window_length},
+        "features": {
+            "set": feature_set.name,
+            "version": feature_set.version,
+            "window_length": window_length,
+            "target_fps": target_fps,
+        },
         "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist()},
         "model": model.model_to_string(),
     }
@@ -96,6 +105,7 @@ def _from_json(content: Dict[str, Any]) -> SavedModel:
             feature_set=features["set"],
             feature_version=features["version"],
             window_length=features["window_length"],
+            target_fps=features["target_fps"],
         )
     except KeyError as e:
         raise ValueError(f"the model file has no {e}.") from e
@@ -113,4 +123,5 @@ def _from_pickle(content: Dict[str, Any]) -> SavedModel:
         feature_set=None,
         feature_version=None,
         window_length=content.get("window_size"),
+        target_fps=None,
     )

@@ -7,6 +7,7 @@ data:
 features:
   set: world
   window_length: 25
+  target_fps: 25
 
 model:
   conv_filters: [16, 32, 64]

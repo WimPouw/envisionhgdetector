@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 import yaml
 
 from .features.registry import get_feature_set
+from .features.windowing import check_target_fps
 
 
 # ============================================================================
@@ -117,11 +118,13 @@ class FeaturesConfig:
 
     set: str  # name of a feature set in features/registry.py; it also decides the number of features
     window_length: int  # frames per window
+    target_fps: Optional[float]  # frames per second the model sees, see get_frame_step; null: every frame
 
     def __post_init__(self):
         get_feature_set(self.set)  # raises an error if it is unknown or cannot be used
         if not isinstance(self.window_length, int) or self.window_length < 1:
             raise ValueError(f"window_length must be a positive whole number, got {self.window_length!r}.")
+        check_target_fps(self.target_fps)
 
 
 @dataclass
@@ -295,6 +298,7 @@ class CNN_B_Config:
 
         self.feature_set = get_feature_set(config.features.set)
         self.window_length = config.features.window_length
+        self.target_fps = config.features.target_fps
         if self.feature_set.per_window:
             raise ValueError(
                 f"Feature set {self.feature_set.name!r} has one row per window; the CNN needs one row per frame."
@@ -312,6 +316,7 @@ class LIGHTGBM_Config:
 
         self.feature_set = get_feature_set(config.features.set)
         self.window_length = config.features.window_length
+        self.target_fps = config.features.target_fps
         if not self.feature_set.per_window:
             raise ValueError(
                 f"Feature set {self.feature_set.name!r} has one row per frame; LightGBM needs one row per window."

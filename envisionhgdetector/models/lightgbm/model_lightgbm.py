@@ -22,6 +22,7 @@ from envisionhgdetector.utils import check_enough_frames, create_predictions, ge
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
 from ...features.registry import get_feature_set
+from ...features.windowing import get_frame_step
 from ...mediapipe_processing import HolisticProcessor, extract_video_features
 
 # The engineered features are computed from windows of these
@@ -81,6 +82,8 @@ class LightGBMGestureModel(ModelTemplate):
             checks.append((f"version of feature set {feature_set.name!r}", saved.feature_version, feature_set.version))
         if saved.window_length is not None:
             checks.append(("window length", saved.window_length, self.config.window_length))
+        if saved.feature_version is not None:  # target_fps can be None in a file that states it
+            checks.append(("target_fps", saved.target_fps, self.config.target_fps))
         for name, trained, expected in checks:
             if trained != expected:
                 raise ValueError(f"{name}: the model was trained with {trained}, but the config or code has {expected}.")
@@ -173,29 +176,31 @@ class LightGBMGestureModel(ModelTemplate):
         fps: float,
         stride: int = 1,
     ) -> pd.DataFrame:
-        """Predict from landmarks with one row per video frame. stride skips frames."""
+        """Predict from landmarks with one row per video frame. stride skips frames, on top of target_fps."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
-        sampled_landmarks = landmarks_per_frame[::stride]
+        frame_step = get_frame_step(fps, self.config.target_fps) * stride
+        sampled_landmarks = landmarks_per_frame[::frame_step]
         check_enough_frames(len(sampled_landmarks), self.window_size)
 
         _, positions, labels, probabilities = self._predict_frames(sampled_landmarks)
-        frame_indices = [position * stride for position in positions]
-        return create_predictions(len(landmarks_per_frame), fps, stride, frame_indices, labels, probabilities)
+        frame_indices = [position * frame_step for position in positions]
+        return create_predictions(len(landmarks_per_frame), fps, frame_step, frame_indices, labels, probabilities)
 
     def predict_video(
         self,
         video_path: str | Path,
         stride: int = 1,
     ) -> Tuple[pd.DataFrame, np.ndarray, List[float]]:
-        """Predict a video. stride skips frames."""
+        """Predict a video. stride skips frames, on top of target_fps."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
         fps = get_video_fps(video_path)
+        frame_step = get_frame_step(fps, self.config.target_fps) * stride
         landmarks_per_frame, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             LANDMARK_FRAMES,
-            frame_step=stride,
+            frame_step=frame_step,
             min_detection_confidence=self.config.min_detection_confidence,
             min_tracking_confidence=self.config.min_tracking_confidence,
         )
@@ -204,6 +209,6 @@ class LightGBMGestureModel(ModelTemplate):
 
         features, positions, labels, probabilities = self._predict_frames(np.array(landmarks_per_frame, dtype=np.float32))
         predictions = create_predictions(
-            n_frames, fps, stride, [frame_indices[position] for position in positions], labels, probabilities
+            n_frames, fps, frame_step, [frame_indices[position] for position in positions], labels, probabilities
         )
         return predictions, features, [timestamps[position] for position in positions]
