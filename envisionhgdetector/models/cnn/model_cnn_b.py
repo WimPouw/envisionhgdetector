@@ -79,14 +79,8 @@ class CNNGestureModel(ModelTemplate):
             start = window_index * stride
             end = start + self.config.window_length
             gesture_probability = float(gesture_probability)
-            no_gesture_probability = 1 - gesture_probability
 
-            label = get_prediction(
-                no_gesture_probability,
-                gesture_probability,
-                self.config.thresholds.motion_threshold,
-                self.config.thresholds.gesture_threshold
-            )
+            label = get_prediction(gesture_probability, self.config.thresholds.gesture_threshold)
 
             for frame_index in range(start, min(end, len(features))):
                 frame_votes[frame_index].append(label)

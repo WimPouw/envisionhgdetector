@@ -258,22 +258,30 @@ def default_if_none(value: Optional[float], default: float = 0.5) -> float:
 
 
 class Thresholds:
-    """Thresholds chosen by the user at inference. They are not part of the config file."""
+    """Thresholds of one model, chosen by the user at inference. They are not part of the config file.
+
+    Args:
+        gesture_threshold: A window counts as Gesture if its gesture probability is at or above this value.
+        min_gap_s: Gestures with a gap of at most this many seconds are joined.
+        min_length_s: Gestures shorter than this many seconds are dropped.
+        mediapipe_min_detection_confidence: see HolisticProcessor
+        mediapipe_min_tracking_confidence: see HolisticProcessor
+
+    The arguments must be given by name.
+    """
 
     def __init__(self,
-        motion_threshold: Optional[float] = None,
+        *,
         gesture_threshold: Optional[float] = None,
         min_gap_s: Optional[float] = None,
         min_length_s: Optional[float] = None,
         mediapipe_min_detection_confidence: Optional[float] = None,
         mediapipe_min_tracking_confidence: Optional[float] = None
     ):
-        self.motion_threshold = default_if_none(motion_threshold)
         self.gesture_threshold = default_if_none(gesture_threshold)
         self.min_gap_s = default_if_none(min_gap_s, 0.3)
         self.min_length_s = default_if_none(min_length_s)
 
-        # lightgbm specific thresholds
         self.mediapipe_min_detection_confidence = default_if_none(mediapipe_min_detection_confidence)
         self.mediapipe_min_tracking_confidence = default_if_none(mediapipe_min_tracking_confidence)
 

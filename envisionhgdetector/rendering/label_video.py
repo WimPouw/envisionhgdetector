@@ -17,7 +17,7 @@ def label_video_batch(
     output_folder: str | Path,
     plot_confidence: Optional[bool] = True, # predictions_df is required
     target_fps: Optional[float] = None,
-    motion_threshold: Optional[float] = None,
+    *,
     gesture_threshold: Optional[float] = None,
     window_duration: Optional[float] = None,
     video_extension: Optional[str] = ".mp4"
@@ -47,7 +47,6 @@ def label_video_batch(
             output_folder,
             plot_confidence=plot_confidence,
             target_fps=target_fps,
-            motion_threshold=motion_threshold,
             gesture_threshold=gesture_threshold,
             window_duration=window_duration
         )
@@ -57,7 +56,7 @@ def label_video(
     output_folder: str | Path,
     plot_confidence: Optional[bool] = True,
     target_fps: Optional[float] = None,
-    motion_threshold: Optional[float] = None,
+    *,
     gesture_threshold: Optional[float] = None,
     window_duration: Optional[float] = None
 ):
@@ -90,11 +89,8 @@ def label_video(
         else:
             predictions_df = pd.read_csv(predictions_save_path)
 
-    default_thresholds = Thresholds()
-    if motion_threshold is None:
-        motion_threshold = default_thresholds.motion_threshold
     if gesture_threshold is None:
-        gesture_threshold = default_thresholds.gesture_threshold
+        gesture_threshold = Thresholds().gesture_threshold
     if window_duration is None:
         window_duration = 10.0  # Default window duration in seconds
 
@@ -105,7 +101,6 @@ def label_video(
             output_path=labeled_video_path,
             segments=segments,
             predictions_df=predictions_df,
-            motion_threshold=motion_threshold,
             gesture_threshold=gesture_threshold,
             window_duration=window_duration,
             target_fps=target_fps
@@ -124,7 +119,6 @@ def _render_labeled_video(
     output_path: Path,
     segments: pd.DataFrame,
     predictions_df: pd.DataFrame,
-    motion_threshold: float,
     gesture_threshold: float,
     window_duration: float,
     target_fps: float,
@@ -150,9 +144,8 @@ def _render_labeled_video(
         raise ValueError("window_duration must be finite and positive.")
     if target_fps is not None and (not np.isfinite(target_fps) or target_fps <= 0):
         raise ValueError("target_fps must be finite and positive.")
-    for name, threshold in (("motion_threshold", motion_threshold), ("gesture_threshold", gesture_threshold)):
-        if threshold is not None and (not np.isfinite(threshold) or not 0 <= threshold <= 1):
-            raise ValueError(f"{name} must be finite and between 0 and 1.")
+    if gesture_threshold is not None and (not np.isfinite(gesture_threshold) or not 0 <= gesture_threshold <= 1):
+        raise ValueError("gesture_threshold must be finite and between 0 and 1.")
 
     has_predictions = predictions_df is not None and not predictions_df.empty
     if has_predictions:
@@ -238,7 +231,7 @@ def _render_labeled_video(
                     frame, graph_layout, min_time, max_time,
                     times, output_time, window_duration,
                     motion_conf, gesture_conf,
-                    motion_threshold, gesture_threshold
+                    gesture_threshold
                 )
 
             out.write(frame)
@@ -256,7 +249,7 @@ def _render_labeled_video(
     
     print(f"Video labeled at {output_fps}fps saved to {output_path}")
 
-def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, motion_conf, gesture_conf, motion_threshold, gesture_threshold):
+def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, motion_conf, gesture_conf, gesture_threshold):
     # Fixed y-axis parameters for absolute scale
     y_min = 0.0
     y_max = 1.0
@@ -312,10 +305,7 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
                 (graph_pos_x + graph_width, tick_y), 
                 (50, 50, 50), 1, cv2.LINE_AA)
     
-    # Draw threshold lines
-    if motion_threshold is not None:
-        frame = _draw_threshold_line(frame, graph_pos_x, graph_pos_y, graph_width, graph_height, motion_threshold, color=(200, 200, 200), label="M")
-    
+    # Draw threshold line
     if gesture_threshold is not None:
         frame = _draw_threshold_line(frame, graph_pos_x, graph_pos_y, graph_width, graph_height, gesture_threshold, color=(128, 150, 150), label="G")
     

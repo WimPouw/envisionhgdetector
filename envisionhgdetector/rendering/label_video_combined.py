@@ -9,6 +9,8 @@ import pandas as pd
 import warnings
 from pathlib import Path
 from tqdm import tqdm
+from typing import Optional
+from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, SegmentColumns
 from envisionhgdetector.utils import return_path
 from .helpers import get_label_at_time, get_confidence_window, validate_prediction_times
@@ -115,9 +117,9 @@ def draw_confidence_graph(
 def label_video_combined(
     video_path: str | Path,
     output_folder: str | Path,
-    cnn_motion_threshold: float = 0.5,
-    cnn_gesture_threshold: float = 0.5,
-    lgbm_threshold: float = 0.5,
+    *,
+    cnn_gesture_threshold: Optional[float] = None,
+    lgbm_threshold: Optional[float] = None,
     window_duration: float = 10.0,
     target_fps: float = 25.0,
 ) -> None:
@@ -137,9 +139,9 @@ def label_video_combined(
         video_path: Path to input video
         output_folder: Dataset root containing videos/<video_name>/inference/.
             Writes the comparison MP4 under videos/<video_name>/postprocessing/.
-        cnn_motion_threshold: Motion threshold line for the CNN graph
         cnn_gesture_threshold: Gesture threshold line for the CNN graph
-        lgbm_threshold: Confidence threshold line for the LightGBM graph
+        lgbm_threshold: Gesture threshold line for the LightGBM graph
+            Both use the default of Thresholds if not given.
         window_duration: Width of confidence graph window in seconds
         target_fps: Output video frame rate
     """
@@ -150,7 +152,11 @@ def label_video_combined(
         raise ValueError("target_fps must be finite and positive.")
     if not np.isfinite(window_duration) or window_duration <= 0:
         raise ValueError("window_duration must be finite and positive.")
-    for threshold in (cnn_motion_threshold, cnn_gesture_threshold, lgbm_threshold):
+    if cnn_gesture_threshold is None:
+        cnn_gesture_threshold = Thresholds().gesture_threshold
+    if lgbm_threshold is None:
+        lgbm_threshold = Thresholds().gesture_threshold
+    for threshold in (cnn_gesture_threshold, lgbm_threshold):
         if not np.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("Graph thresholds must be finite and between 0 and 1.")
     predictions_df = pd.read_csv(return_path(
@@ -305,7 +311,6 @@ def label_video_combined(
                     'Motion': (motion_conf, COLOR_MOTION),
                 }
                 cnn_thresholds = {
-                    'motion': (cnn_motion_threshold, (0, 100, 255)),  # Orange-red dashed
                     'gesture': (cnn_gesture_threshold, (100, 100, 255)),  # Light red dashed
                 }
 

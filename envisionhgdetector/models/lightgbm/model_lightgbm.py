@@ -193,12 +193,7 @@ class LightGBMGestureModel(ModelTemplate):
                 nogesture_conf = 1.0
                 gesture_conf = 0.0
 
-            prediction = get_prediction(
-                nogesture_conf,
-                gesture_conf,
-                self.config.thresholds.motion_threshold,
-                self.config.thresholds.gesture_threshold
-            )
+            prediction = get_prediction(gesture_conf, self.config.thresholds.gesture_threshold)
             predictions.append(Row(
                 frame_index=frame_number,
                 prediction=prediction,
@@ -280,18 +275,10 @@ class LightGBMGestureModel(ModelTemplate):
         print(f"Generated predictions for {len(sparse_results_df)} frames out of {total_frames} total frames.")
         # Apply thresholds (reuse existing logic)
         sparse_results_df[PredictionColumns.PREDICTION] = [
-            get_prediction(
-                no_gesture_confidence=no_gesture,
-                gesture_confidence=gesture,
-                motion_threshold=self.config.thresholds.motion_threshold,
-                gesture_threshold=self.config.thresholds.gesture_threshold
-            )
-            for no_gesture, gesture in zip(
-                sparse_results_df[PredictionColumns.NO_GESTURE_CONFIDENCE],
-                sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE],
-            )
+            get_prediction(gesture, self.config.thresholds.gesture_threshold)
+            for gesture in sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE]
         ]
-        print(f"Applied thresholds: motion_threshold={self.config.thresholds.motion_threshold}, gesture_threshold={self.config.thresholds.gesture_threshold}")
+        print(f"Applied gesture_threshold={self.config.thresholds.gesture_threshold}")
 
         # Create segments
         segments = create_segments(

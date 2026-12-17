@@ -118,7 +118,6 @@ def run_from_arguments(args: argparse.Namespace):
 
     validate_floats_args(args)
     thresholds = Thresholds(
-        motion_threshold=args.confidence_threshold,
         gesture_threshold=args.confidence_threshold,
         min_gap_s=args.min_gap,
         min_length_s=args.min_length,

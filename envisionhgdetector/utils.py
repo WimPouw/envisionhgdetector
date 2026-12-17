@@ -447,14 +447,6 @@ def create_elan_file(
     if has_model_column:
         print(f"Created ELAN file with {len(models)} tiers: {', '.join(models)}")
 
-def get_prediction(
-    no_gesture_confidence: float,
-    gesture_confidence: float,
-    motion_threshold: float,
-    gesture_threshold: float
-) -> str:
-    """Apply motion and gesture thresholds to confidence values."""
-    has_motion = 1 - no_gesture_confidence
-    if has_motion >= motion_threshold and gesture_confidence >= gesture_threshold:
-        return Labels.GESTURE
-    return Labels.NOGESTURE
+def get_prediction(gesture_confidence: float, gesture_threshold: float) -> str:
+    """Apply the gesture threshold to a gesture probability."""
+    return Labels.GESTURE if gesture_confidence >= gesture_threshold else Labels.NOGESTURE
