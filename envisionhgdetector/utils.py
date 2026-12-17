@@ -37,88 +37,92 @@ def filter_segment_source_paths(video_paths: list[Path]) -> list[Path]:
         if path.stem == path.parent.name
     ]
 
-def create_segments(
-    annotations: pd.DataFrame,
-    min_gap_s: float,
-    min_length_s: float,
-) -> pd.DataFrame:
-    """
-    Create segments from frame-by-frame annotations, merging segments that are close in time.
-    
-    Args:
-        annotations: DataFrame with prediction, timestamp, and original frame_index columns
-        min_gap_s: Minimum gap between segments in seconds. Segments with gaps smaller 
-                  than this will be merged
-        min_length_s: Minimum segment length in seconds
-
-    Segment endpoints are inclusive and use the last active sample's timestamp.
-    A segment containing one sample therefore has zero duration.
-        
-    Returns:
-        DataFrame with start/end times, inclusive original frame indices,
-        segment_idx, prediction, and duration. Frame indices are taken from
-        frame_index, not from DataFrame row positions.
-    """
-    output_columns = [SegmentColumns.START_TIME, SegmentColumns.START_FRAME_IDX, SegmentColumns.END_TIME, SegmentColumns.END_FRAME_IDX, SegmentColumns.SEGMENT_IDX, SegmentColumns.PREDICTION, SegmentColumns.DURATION]
-    if annotations.empty:
-        print("Warning: Annotations DataFrame is empty. Returning empty segments DataFrame.")
-        return pd.DataFrame(columns=output_columns)
-    if PredictionColumns.TIMESTAMP not in annotations.columns:
-        raise ValueError(f"Annotations must contain '{PredictionColumns.TIMESTAMP}'.")
-    if PredictionColumns.FRAME_INDEX not in annotations.columns:
-        raise ValueError(f"Annotations must contain '{PredictionColumns.FRAME_INDEX}'.")
-
-    is_gesture = annotations[PredictionColumns.PREDICTION] == Labels.GESTURE
-    if not is_gesture.any():
-        print("Warning: No gesture labels found in annotations. Returning empty segments DataFrame.")
-        return pd.DataFrame(columns=output_columns)
-
-    # A segment starts at an active row after an inactive one, and ends before the next inactive one.
+def _gesture_runs(labels: Sequence[str]) -> list[tuple[int, int]]:
+    """Return the first and last position of every run of consecutive Gesture labels."""
+    is_gesture = np.asarray(labels) == Labels.GESTURE
     changes = np.diff(is_gesture.astype(int), prepend=0, append=0)
-    start_idxs = np.flatnonzero(changes == 1)
-    end_idxs = np.flatnonzero(changes == -1) - 1
+    return list(zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1) - 1))
 
-    initial_segments = []
-    for start_idx, end_idx in zip(start_idxs, end_idxs):
-        initial_segments.append({
-            SegmentColumns.START_TIME: annotations.iloc[start_idx][PredictionColumns.TIMESTAMP],
-            SegmentColumns.START_FRAME_IDX: annotations[PredictionColumns.FRAME_INDEX].iloc[start_idx],
-            SegmentColumns.END_TIME: annotations.iloc[end_idx][PredictionColumns.TIMESTAMP],
-            SegmentColumns.END_FRAME_IDX: annotations[PredictionColumns.FRAME_INDEX].iloc[end_idx],
-            SegmentColumns.PREDICTION: Labels.GESTURE,
-        })
+def postprocess_labels(
+    labels: Sequence[str], timestamps: Sequence[float], min_gap_s: float, min_length_s: float
+) -> np.ndarray:
+    """Join gestures that are close together, then remove short ones.
 
-    if not initial_segments:
-        print("Warning: No valid segments found after initial segmentation. Returning empty segments DataFrame.")
-        return pd.DataFrame(columns=output_columns)
-
-    merged_segments = []
-    current_segment = initial_segments[0]
-    for next_segment in initial_segments[1:]:
-        time_gap = next_segment[SegmentColumns.START_TIME] - current_segment[SegmentColumns.END_TIME]
-        if time_gap <= min_gap_s:
-            current_segment[SegmentColumns.END_TIME] = next_segment[SegmentColumns.END_TIME]
-            current_segment[SegmentColumns.END_FRAME_IDX] = next_segment[SegmentColumns.END_FRAME_IDX]
+    Args:
+        labels: One label per frame
+        timestamps: Time of each frame in seconds
+        min_gap_s: Gestures are joined if the time between the last frame of one and the first
+            frame of the next is at most this long
+        min_length_s: Gestures are removed if the time between their first and last frame is
+            shorter than this. A gesture of one frame has length 0.
+    """
+    timestamps = np.asarray(timestamps)
+    joined = []
+    for start, end in _gesture_runs(labels):
+        if joined and timestamps[start] - timestamps[joined[-1][1]] <= min_gap_s:
+            joined[-1] = (joined[-1][0], end)
         else:
-            if current_segment[SegmentColumns.END_TIME] - current_segment[SegmentColumns.START_TIME] >= min_length_s:
-                merged_segments.append(current_segment)
-            current_segment = next_segment
-    # last segment check
-    if current_segment[SegmentColumns.END_TIME] - current_segment[SegmentColumns.START_TIME] >= min_length_s:
-        merged_segments.append(current_segment)
+            joined.append((start, end))
 
+    result = np.full(len(timestamps), Labels.NOGESTURE, dtype=object)
+    for start, end in joined:
+        if timestamps[end] - timestamps[start] >= min_length_s:
+            result[start:end + 1] = Labels.GESTURE
+    return result
+
+def postprocess_predictions(predictions: pd.DataFrame, min_gap_s: float, min_length_s: float) -> pd.DataFrame:
+    """Apply postprocess_labels to a table of predictions (see create_predictions).
+
+    prediction becomes the new label, and raw_prediction keeps the label of the model. Where they
+    differ, confidence becomes the probability of the new label: low, or empty if the frame has no
+    prediction.
+    """
+    predictions = predictions.copy()
+    raw = predictions[PredictionColumns.PREDICTION]
+    labels = postprocess_labels(raw, predictions[PredictionColumns.TIMESTAMP], min_gap_s, min_length_s)
+    label_probability = predictions[PredictionColumns.GESTURE_CONFIDENCE].where(
+        labels == Labels.GESTURE, predictions[PredictionColumns.NO_GESTURE_CONFIDENCE]
+    )
+    predictions[PredictionColumns.CONFIDENCE] = predictions[PredictionColumns.CONFIDENCE].where(raw == labels, label_probability)
+    predictions[PredictionColumns.PREDICTION] = labels
+    predictions.insert(predictions.columns.get_loc(PredictionColumns.PREDICTION) + 1, PredictionColumns.RAW_PREDICTION, raw)
+    return predictions
+
+def create_segments(predictions: pd.DataFrame) -> pd.DataFrame:
+    """Return one segment for every run of consecutive Gesture rows.
+
+    Gestures are not joined or removed here: see postprocess_labels.
+
+    Args:
+        predictions: DataFrame with the columns prediction, timestamp and frame_index
+
+    Returns:
+        DataFrame with start and end time, start and end frame, segment_idx, prediction and
+        duration. The end is the last Gesture frame, so a segment of one frame has duration 0.
+    """
+    missing = {PredictionColumns.PREDICTION, PredictionColumns.TIMESTAMP, PredictionColumns.FRAME_INDEX} - set(predictions.columns)
+    if missing:
+        raise ValueError(f"Predictions are missing columns: {sorted(missing)}")
+    runs = _gesture_runs(predictions[PredictionColumns.PREDICTION])
+    if not runs:
+        print("No gestures found.")
+    times = predictions[PredictionColumns.TIMESTAMP].to_numpy()
+    frames = predictions[PredictionColumns.FRAME_INDEX].to_numpy()
     return pd.DataFrame([
         {
-            SegmentColumns.START_TIME: segment[SegmentColumns.START_TIME],
-            SegmentColumns.START_FRAME_IDX: segment[SegmentColumns.START_FRAME_IDX],
-            SegmentColumns.END_TIME: segment[SegmentColumns.END_TIME],
-            SegmentColumns.END_FRAME_IDX: segment[SegmentColumns.END_FRAME_IDX],
+            SegmentColumns.START_TIME: times[start],
+            SegmentColumns.START_FRAME_IDX: frames[start],
+            SegmentColumns.END_TIME: times[end],
+            SegmentColumns.END_FRAME_IDX: frames[end],
             SegmentColumns.SEGMENT_IDX: index,
-            SegmentColumns.PREDICTION: segment[SegmentColumns.PREDICTION],
-            SegmentColumns.DURATION: segment[SegmentColumns.END_TIME] - segment[SegmentColumns.START_TIME],
+            SegmentColumns.PREDICTION: Labels.GESTURE,
+            SegmentColumns.DURATION: times[end] - times[start],
         }
-        for index, segment in enumerate(merged_segments, start=1)
-    ], columns=output_columns)
+        for index, (start, end) in enumerate(runs, start=1)
+    ], columns=[
+        SegmentColumns.START_TIME, SegmentColumns.START_FRAME_IDX, SegmentColumns.END_TIME,
+        SegmentColumns.END_FRAME_IDX, SegmentColumns.SEGMENT_IDX, SegmentColumns.PREDICTION, SegmentColumns.DURATION,
+    ])
 
 def valid_float(value: float) -> bool:
     return value >= 0 and value <= 1.0

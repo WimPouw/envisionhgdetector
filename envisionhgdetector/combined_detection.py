@@ -6,7 +6,7 @@ from typing import Dict, Optional
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, process_each_file, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, postprocess_predictions, process_each_file, return_path
 
 # TODO - create elan checks if model column exists and creates separate tiers for each model (CNN, LightGBM)
 # do we implement that?
@@ -56,19 +56,8 @@ class CombinedGestureDetector:
             lgbm_weight=self.lgbm_weight
         )
 
-        segment_input = combined_results.copy()
-        segments = create_segments(
-            segment_input,
-            # Use the more conservative thresholds from both models for segmenting
-            min_gap_s=max(
-                self.cnn_detector.config.thresholds.min_gap_s,
-                self.lgbm_detector.config.thresholds.min_gap_s,
-            ),
-            min_length_s=max(
-                self.cnn_detector.config.thresholds.min_length_s,
-                self.lgbm_detector.config.thresholds.min_length_s,
-            ),
-        )
+        combined_results = self._postprocess(combined_results)
+        segments = create_segments(combined_results)
 
         stats = {
             StatsKeys.MODEL_TYPE: "combined",
@@ -119,21 +108,14 @@ class CombinedGestureDetector:
             predictions.to_csv(predictions_path, index=False)
             segments.to_csv(segments_path, index=False)
 
-            for model_name, detector in (
-                (ModelNames.CNN_B, self.cnn_detector),
-                (ModelNames.LIGHTGBM, self.lgbm_detector),
-            ):
+            for model_name in (ModelNames.CNN_B, ModelNames.LIGHTGBM):
                 prediction_column = f"{model_name}_{PredictionColumns.PREDICTION}"
                 model_predictions = predictions[[
                     PredictionColumns.FRAME_INDEX,
                     PredictionColumns.TIMESTAMP,
                     prediction_column,
                 ]].rename(columns={prediction_column: PredictionColumns.PREDICTION})
-                model_segments = create_segments(
-                    model_predictions,
-                    min_gap_s=detector.config.thresholds.min_gap_s,
-                    min_length_s=detector.config.thresholds.min_length_s,
-                )
+                model_segments = create_segments(model_predictions)
                 model_segments_path = return_path(
                     "segments", output_folder, video_name, model_name=model_name,
                 )
@@ -204,23 +186,34 @@ class CombinedGestureDetector:
             raise ValueError("Expected landmarks with shape (n_frames, 92).")
         if fps <= 0:
             raise ValueError("fps must be greater than zero.")
-        cnn_results = self.cnn_detector.model.predict_video_from_landmarks(
+        cnn_results = self.cnn_detector.predict_labels_from_landmarks(
             landmarks,
             stride=stride,
             fps=fps,
         )
 
-        lgbm_results = self.lgbm_detector.model.predict_video_from_landmarks(
+        lgbm_results = self.lgbm_detector.predict_labels_from_landmarks(
             landmarks,
             fps=fps,
             stride=stride,
         )
 
-        return self.combine_frame_predictions(
+        combined_results = self.combine_frame_predictions(
             cnn_results,
             lgbm_results,
             cnn_weight=self.cnn_weight,
             lgbm_weight=self.lgbm_weight,
+        )
+        return self._postprocess(combined_results)
+
+    def _postprocess(self, combined_results: pd.DataFrame) -> pd.DataFrame:
+        """Post-process the combined labels with the more conservative (higher) values of the two models."""
+        cnn_thresholds = self.cnn_detector.thresholds
+        lgbm_thresholds = self.lgbm_detector.thresholds
+        return postprocess_predictions(
+            combined_results,
+            min_gap_s=max(cnn_thresholds.min_gap_s, lgbm_thresholds.min_gap_s),
+            min_length_s=max(cnn_thresholds.min_length_s, lgbm_thresholds.min_length_s),
         )
 
     def reset(self) -> None:

@@ -30,6 +30,7 @@ class PredictionColumns:
 
     FRAME_INDEX = "frame_index"
     PREDICTION = "prediction"
+    RAW_PREDICTION = "raw_prediction"  # label of the model, before postprocess_predictions
     CONFIDENCE = "confidence"
     GESTURE_CONFIDENCE = "gesture_confidence"
     NO_GESTURE_CONFIDENCE = "no_gesture_confidence"

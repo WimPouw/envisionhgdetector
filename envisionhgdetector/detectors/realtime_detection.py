@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, SegmentColumns
 from envisionhgdetector.mediapipe_processing import HolisticProcessor
-from envisionhgdetector.utils import create_elan_file, create_segments
+from envisionhgdetector.utils import create_elan_file, create_segments, postprocess_labels
 
 class RealtimeGestureDetector:
     """
@@ -246,11 +246,13 @@ class RealtimeGestureDetector:
         if create_gesture_segments:
             try:
                 # Apply segmentation
-                segments_df = create_segments(
-                    raw_df,
+                labels = postprocess_labels(
+                    raw_df[PredictionColumns.PREDICTION],
+                    raw_df[PredictionColumns.TIMESTAMP],
                     min_gap_s=self.min_gap_s,
                     min_length_s=self.min_length_s,
                 )
+                segments_df = create_segments(raw_df.assign(**{PredictionColumns.PREDICTION: labels}))
                 
                 if not segments_df.empty:
                     # Save processed segments

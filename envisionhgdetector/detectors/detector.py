@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.default_config import load_model_config
 from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, process_each_file, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, postprocess_predictions, process_each_file, return_path
 from envisionhgdetector import CNNGestureModel, LightGBMGestureModel
 
 
@@ -57,13 +57,8 @@ class GestureDetector():
             Predictions, statistics, segments, features of the model, and the times of the features
         """
         predictions, features, timestamps = self.model.predict_video(video_path, stride)
-
-        # Frames without a prediction, e.g. without a person, do not end a gesture.
-        segments = create_segments(
-            predictions[predictions[PredictionColumns.PREDICTION_AVAILABLE]],
-            min_gap_s=self.thresholds.min_gap_s,
-            min_length_s=self.thresholds.min_length_s,
-        )
+        predictions = postprocess_predictions(predictions, self.thresholds.min_gap_s, self.thresholds.min_length_s)
+        segments = create_segments(predictions)
         print(f"Created {len(segments)} segments from predictions.")
 
         stats = {
@@ -74,8 +69,10 @@ class GestureDetector():
             stats["lightgbm_features"] = len(features)
         return predictions, stats, segments, features, timestamps
 
-    def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float) -> pd.DataFrame:
-        return self.model.predict_video_from_landmarks(landmarks_per_frame, fps)
+    def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float, stride: int = 1) -> pd.DataFrame:
+        """Predict from landmarks with one row per video frame, post-processed as in predict_video."""
+        predictions = self.model.predict_video_from_landmarks(landmarks_per_frame, fps, stride)
+        return postprocess_predictions(predictions, self.thresholds.min_gap_s, self.thresholds.min_length_s)
     
     def process_video(self, video_path: str | Path, output_folder: str | Path, elan_only: bool = False) -> Dict:
         """Detect gestures in one video and save the results.
