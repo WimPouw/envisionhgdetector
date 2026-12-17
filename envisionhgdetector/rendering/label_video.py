@@ -5,10 +5,10 @@ import pandas as pd
 import warnings
 from tqdm import tqdm
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, PredictionColumns, SegmentColumns, color_map
-from envisionhgdetector.utils import return_path
+from envisionhgdetector.utils import process_each_file, return_path
 from .helpers import get_label_at_time, get_confidence_window, validate_prediction_times, fix_codex
 
 
@@ -21,35 +21,39 @@ def label_video_batch(
     gesture_threshold: Optional[float] = None,
     window_duration: Optional[float] = None,
     video_extension: Optional[str] = ".mp4"
-):
-    """Render input videos using inference saved beneath the dataset output root."""
+) -> Dict[str, Dict]:
+    """Render input videos using inference saved beneath the dataset output root.
+
+    A failed video, e.g. one without saved inference, does not stop the others (see process_each_file).
+
+    Returns:
+        One dict per video name with "error": the reason if the video failed, else None
+    """
     videos_input_folder = Path(videos_input_folder)
     output_folder = Path(output_folder)
 
-    if not videos_input_folder.exists():
-        print(f"Input folder not found: {videos_input_folder}")
-        return
-    if not output_folder.exists():
-        print(f"Output folder not found: {output_folder}")
-        return
+    for folder in (videos_input_folder, output_folder):
+        if not folder.is_dir():
+            raise FileNotFoundError(f"Folder not found: {folder}")
 
-    for video_file in videos_input_folder.glob(f"*{video_extension}"):
-        video_name = video_file.stem
-        print(f"Labeling video: {video_name}")
-
-        video_output_folder = return_path("video_folder", output_folder, video_name, create_parents=False)
-        if not video_output_folder.exists():
-            print(f"Output folder for video not found: {video_output_folder}. Skipping video.")
-            continue
-
+    def label(video_path: Path) -> Dict:
+        print(f"Labeling video: {video_path.stem}")
         label_video(
-            video_file,
+            video_path,
             output_folder,
             plot_confidence=plot_confidence,
             target_fps=target_fps,
             gesture_threshold=gesture_threshold,
             window_duration=window_duration
         )
+        return {}
+
+    video_paths = [
+        path for path in videos_input_folder.glob(f"*{video_extension}")
+        if not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
+    ]
+    results = process_each_file(video_paths, label, output_folder)
+    return {path.stem: result for path, result in results.items()}
 
 def label_video(
     video_path: str | Path,
@@ -60,34 +64,28 @@ def label_video(
     gesture_threshold: Optional[float] = None,
     window_duration: Optional[float] = None
 ):
-    """Render a video using inference files under output_folder/videos/<video stem>/."""
+    """Render a video using inference files under output_folder/videos/<video stem>/.
+
+    Raises an error if the video or a file it needs is missing, or if rendering fails. The saved
+    predictions are only needed for plot_confidence.
+    """
     video_path = Path(video_path)
     output_folder = Path(output_folder)
     video_name = video_path.stem
-    video_output_folder = return_path("video_folder", output_folder, video_name, create_parents=False)
 
     segments_save_path = return_path("segments", output_folder, video_name, create_parents=False)
     predictions_save_path = return_path("predictions", output_folder, video_name, create_parents=False)
     labeled_video_path = return_path("labeled_video", output_folder, video_name, create_parents=False)
 
     if not video_path.exists():
-        print(f"Video not found: {video_path}")
-        return
-    if not video_output_folder.exists():
-        print(f"Output folder not found: {video_output_folder}")
-        return
+        raise FileNotFoundError(f"Video not found: {video_path}")
     if not segments_save_path.exists():
-        print(f"Segments file not found: {segments_save_path}")
-        return
+        raise FileNotFoundError(f"Segments file not found: {segments_save_path}. Run the detector on this video first.")
+    if plot_confidence and not predictions_save_path.exists():
+        raise FileNotFoundError(f"Predictions file not found: {predictions_save_path}. It is needed for plot_confidence=True.")
 
     labeled_video_path.parent.mkdir(parents=True, exist_ok=True)
-
-    predictions_df = None
-    if plot_confidence:
-        if not predictions_save_path.exists():
-            print(f"Predictions file not found: {predictions_save_path}. Skipping confidence plots.")
-        else:
-            predictions_df = pd.read_csv(predictions_save_path)
+    predictions_df = pd.read_csv(predictions_save_path) if plot_confidence else None
 
     if gesture_threshold is None:
         gesture_threshold = Thresholds().gesture_threshold
@@ -106,13 +104,9 @@ def label_video(
             target_fps=target_fps
         )
         fix_codex(labeled_video_path, labeled_video_path) # replace the video with a fixed codec version
-
-    except Exception as e:
-        print(f"Error labeling video {video_name}: {str(e)}")
-        if labeled_video_path.exists():
-            labeled_video_path.unlink()  # Remove partially created video
-    
-    return
+    except Exception:
+        labeled_video_path.unlink(missing_ok=True)  # Remove partially created video
+        raise
 
 def _render_labeled_video(
     video_path: Path,
@@ -233,9 +227,6 @@ def _render_labeled_video(
 
             out.write(frame)
             progress_bar.update(1)
-    except Exception as e:
-        print(f"Error during video labeling: {str(e)}")
-        raise
     finally:
         if progress_bar is not None:
             progress_bar.close()
