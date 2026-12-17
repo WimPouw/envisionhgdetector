@@ -3,7 +3,7 @@
 
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, NamedTuple, Optional
 import cv2
 import numpy as np
 from tqdm import tqdm
@@ -20,6 +20,16 @@ class VideoSegment(Enum):
     LAST = "last"
 
 
+class VideoLandmarks(NamedTuple):
+    """Features of the frames that show a person, and how many frames were read."""
+
+    features: List[List[float]]
+    timestamps: List[float]
+    frame_indices: List[int]  # positions in the video
+    n_frames: int  # all frames of the video
+    n_sampled_frames: int  # frames given to MediaPipe, about 25 per second
+
+
 # ============================================================================
 # MAIN FEATURE EXTRACTION
 # ============================================================================
@@ -32,7 +42,7 @@ def video_to_landmarks(
     end_padding: bool = True,
     drop_consecutive_duplicates: bool = False,
     model_complexity: int = 1,
-) -> Tuple[List[List[float]], List[float], List[int]]:
+) -> VideoLandmarks:
     """
     Extract landmarks from video frames at 25 fps.
     
@@ -45,7 +55,7 @@ def video_to_landmarks(
         drop_consecutive_duplicates: Skip duplicate frames
 
     Returns:
-        Tuple of (features_list, timestamps, frame_indices)
+        VideoLandmarks. features is empty if no person was found.
     """
     assert video_segment in VideoSegment
 
@@ -106,7 +116,7 @@ def video_to_landmarks(
         pbar.close()
 
         if not landmarks:
-            return [], [], []
+            return VideoLandmarks([], [], [], frame_number, processed_frame_count)
 
         if max_num_frames and video_segment == VideoSegment.LAST:
             landmarks = landmarks[-max_num_frames:]
@@ -123,7 +133,7 @@ def video_to_landmarks(
                     frame_timestamps.append(last_time + i * time_step)
                     frame_indices.append(frame_indices[-1])
 
-        return landmarks, frame_timestamps, frame_indices
+        return VideoLandmarks(landmarks, frame_timestamps, frame_indices, frame_number, processed_frame_count)
 
 
 # ============================================================================
@@ -145,16 +155,14 @@ class VideoProcessor:
         
     def process_video(
         self, video_path: str | Path, model_complexity: int = 1
-    ) -> Tuple[List[List[float]], List[float], List[int]]:
+    ) -> VideoLandmarks:
         """
         Process video and extract landmarks features.
         """
-        features_list, timestamps, frame_indices = video_to_landmarks(
+        return video_to_landmarks(
             video_path=video_path, 
             max_num_frames=None,
             video_segment=VideoSegment.BEGINNING,
             feature_set=self.feature_set,
             model_complexity=model_complexity,
         )
-        
-        return features_list, timestamps, frame_indices

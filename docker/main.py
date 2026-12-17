@@ -1,3 +1,4 @@
+import sys
 import tqdm
 import argparse
 import numpy as np
@@ -5,6 +6,7 @@ from pathlib import Path
 
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.features.landmarks import to_landmark_frames
+from envisionhgdetector.utils import process_each_file
 
 argparser = argparse.ArgumentParser(description='Process npz files and generate predictions.')
 argparser.add_argument('--input_folder', type=str, required=True, help='Path to the input folder containing npz files.')
@@ -30,14 +32,16 @@ print(f"Found {len(npz_files)} npz files in {input_folder}.")
 output_folder.mkdir(parents=True, exist_ok=True)
 print(f"Output folder is set to {output_folder}.")
 
-with tqdm.tqdm(npz_files, desc="Processing npz files") as pbar:
-    for file in npz_files:
-        file_contents = np.load(file, allow_pickle=False)
-        fps = file_contents['fps'].item()  # Extract fps from the npz file
-        landmarks = file_contents['world_body_landmarks']
+def process_file(file: Path) -> dict:
+    file_contents = np.load(file, allow_pickle=False)
+    fps = file_contents['fps'].item()  # Extract fps from the npz file
+    landmarks = file_contents['world_body_landmarks']
 
-        landmark_frames = to_landmark_frames(landmarks)
-        results_df = detector.predict_labels_from_landmarks(landmark_frames, fps=fps)
-        results_df.to_csv(output_folder / f"{file.stem}_predictions.csv", index=False) # save results to csv
+    landmark_frames = to_landmark_frames(landmarks)
+    results_df = detector.predict_labels_from_landmarks(landmark_frames, fps=fps)
+    results_df.to_csv(output_folder / f"{file.stem}_predictions.csv", index=False) # save results to csv
+    return {}
 
-        pbar.update(1)  # Update the progress bar after processing each file
+results = process_each_file(tqdm.tqdm(npz_files, desc="Processing npz files"), process_file, output_folder)
+if any(result["error"] for result in results.values()):
+    sys.exit(1)  # tells Docker that not all files were processed

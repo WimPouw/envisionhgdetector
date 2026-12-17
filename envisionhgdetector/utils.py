@@ -5,8 +5,10 @@ import cv2
 import numpy as np
 import pandas as pd
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Dict, Iterable, Literal
+from tqdm import tqdm
 from .state import DIRS, Labels, SegmentColumns, PredictionColumns
 
 def filter_video_paths(
@@ -256,9 +258,71 @@ def open_video(video_path: str | Path):
         cap.release()
 
 def get_video_fps(video_path: str | Path) -> float:
-    """Return the exact frame rate, e.g. 29.97."""
+    """Return the exact frame rate, e.g. 29.97, or raise if the file does not state one."""
     with open_video(video_path) as cap:
-        return cap.get(cv2.CAP_PROP_FPS)
+        fps = cap.get(cv2.CAP_PROP_FPS)
+    if not fps > 0:
+        raise ValueError(f"Video has no valid frame rate: {video_path}")
+    return fps
+
+def check_enough_frames(n_frames: int, window_length: int) -> None:
+    """Raise if a video is too short for one window.
+
+    n_frames counts all frames given to the model, with or without a person. Enough frames, but too
+    few that show a person, is not an error: see empty_predictions.
+    """
+    if n_frames < window_length:
+        raise ValueError(f"Too short: {n_frames} usable frames, but the model needs at least {window_length}.")
+
+def empty_predictions(n_frames: int, fps: float) -> pd.DataFrame:
+    """Result of a video without enough frames that show a person: NoGesture and no confidence values."""
+    frame_index = np.arange(n_frames, dtype=np.int64)
+    return pd.DataFrame({
+        PredictionColumns.FRAME_INDEX: frame_index,
+        PredictionColumns.PREDICTION: Labels.NOGESTURE,
+        PredictionColumns.CONFIDENCE: np.nan,
+        PredictionColumns.MOTION_CONFIDENCE: np.nan,
+        PredictionColumns.GESTURE_CONFIDENCE: np.nan,
+        PredictionColumns.NO_GESTURE_CONFIDENCE: np.nan,
+        PredictionColumns.TIMESTAMP: frame_index / fps,
+        PredictionColumns.PREDICTION_AVAILABLE: False,
+    })
+
+def process_each_file(paths: Iterable[Path], process_file: Callable[[Path], Dict], output_folder: Path) -> Dict[Path, Dict]:
+    """Call process_file for every file. A failed file does not stop the others.
+
+    Every run writes its own log file in output_folder, named after its start time, e.g.
+    2026-12-17_19-12-46.log, with one line per file. An error is printed and logged as soon as
+    it happens, and all failed files are listed again at the end.
+
+    Returns:
+        The result of process_file per path, plus "error": the reason if the file failed, else None
+    """
+    log_path = output_folder / f"{datetime.now():%Y-%m-%d_%H-%M-%S}.log"
+
+    def log(level: str, message: str) -> None:
+        with open(log_path, "a", encoding="utf-8") as log_file:  # written at once, also if the run is stopped
+            log_file.write(f"{datetime.now().astimezone():%Y-%m-%d %H:%M:%S %z} | {level} | {message}\n")
+
+    results = {}
+    for path in paths:
+        try:
+            results[path] = {"error": None, **process_file(path)}
+            log("INFO", f"{path} | done")
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+            results[path] = {"error": error}
+            tqdm.write(f"ERROR: {path.name} failed: {error}")  # does not break a progress bar
+            log("ERROR", f"{path} | {error}")
+
+    if not results:
+        print("No files found.")
+    failed = {path: result["error"] for path, result in results.items() if result["error"]}
+    if failed:
+        print(f"{len(failed)} of {len(results)} files failed (see {log_path}):")
+        for path, error in failed.items():
+            print(f"  {path}: {error}")
+    return results
 
 def create_elan_file(
     video_path: str | Path, 

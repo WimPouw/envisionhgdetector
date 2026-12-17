@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.default_config import load_model_config
 from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames
-from envisionhgdetector.utils import create_elan_file, return_path
+from envisionhgdetector.utils import create_elan_file, process_each_file, return_path
 from envisionhgdetector import CNNGestureModel, LightGBMGestureModel
 
 
@@ -56,84 +56,72 @@ class GestureDetector():
     def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float) -> pd.DataFrame:
         return self.model.predict_video_from_landmarks(landmarks_per_frame, fps)
     
-    def process_video(self, video_path: str | Path, output_folder: str | Path, elan_only: bool = False):
+    def process_video(self, video_path: str | Path, output_folder: str | Path, elan_only: bool = False) -> Dict:
+        """Detect gestures in one video and save the results.
+
+        Raises an error if the video cannot be processed. A video without a person is not an error.
+
+        Returns:
+            Dict with "stats" and "output_path" (the ELAN file)
+        """
         print("Elan only flag is set to:", elan_only)
         video_path = Path(video_path)
         output_folder = Path(output_folder)
-        output = dict(error=None, stats=None, output_path=None) # elan output path
-
         if not video_path.exists():
-            output["error"] = f"Video not found: {video_path}"
-            print(output["error"])
-            return output
-        
-        output_folder.mkdir(parents=True, exist_ok=True)
+            raise FileNotFoundError(f"Video not found: {video_path}")
+
         video_name = video_path.stem
-
-        elan_save_path = return_path("elan", output_folder, video_name)
-        segments_save_path = return_path("segments", output_folder, video_name)
-        predictions_save_path = return_path("predictions", output_folder, video_name)
-        features_save_path = return_path("features", output_folder, video_name)
         print(f"\nProcessing {video_name} with {self.model_type} model...")
-        
-        try:
-            print("Extracting features and model inferencing...")
-            predictions_df, stats, segments, features, timestamps = self.predict_video(video_path)
-            
-            if predictions_df.empty:
-                output["error"] = "No predictions generated"
-                print(output["error"])
-                return output
-            
-            if not elan_only:
-                # Save predictions
-                predictions_df.to_csv(predictions_save_path, index=False)
-                print(f"Saved predictions to {predictions_save_path}")
-                
-                # Save segments
-                segments.to_csv(segments_save_path, index=False)
-                print(f"Saved segments to {segments_save_path}")
+        print("Extracting features and model inferencing...")
+        predictions_df, stats, segments, features, _ = self.predict_video(video_path)
 
-                # Save features (if available)
-                if len(features) > 0:
-                    feature_array = np.array(features)
-                    np.save(features_save_path, feature_array)
-                    print(f"Saved features to {features_save_path}")
+        output_folder.mkdir(parents=True, exist_ok=True)
+        if not elan_only:
+            # Save predictions
+            predictions_save_path = return_path("predictions", output_folder, video_name)
+            predictions_df.to_csv(predictions_save_path, index=False)
+            print(f"Saved predictions to {predictions_save_path}")
             
-            print("Generating ELAN file...")
-            # Create ELAN file
-            create_elan_file(
-                video_path=video_path,
-                segments_df=segments,
-                output_path=elan_save_path,
-            )
+            # Save segments
+            segments_save_path = return_path("segments", output_folder, video_name)
+            segments.to_csv(segments_save_path, index=False)
+            print(f"Saved segments to {segments_save_path}")
 
-            output['stats'] = stats
-            output['output_path'] = elan_save_path
-            print(f"Done processing {video_name} with {self.model_type}")
+            # Save features (if available)
+            if len(features) > 0:
+                features_save_path = return_path("features", output_folder, video_name)
+                np.save(features_save_path, np.array(features))
+                print(f"Saved features to {features_save_path}")
 
-        except Exception as e:
-            print(f"Error processing {video_name}: {str(e)}")
-            output["error"] =  str(e)
-        
-        return output
+        print("Generating ELAN file...")
+        elan_save_path = return_path("elan", output_folder, video_name)
+        create_elan_file(
+            video_path=video_path,
+            segments_df=segments,
+            output_path=elan_save_path,
+        )
+        print(f"Done processing {video_name} with {self.model_type}")
+        return {"stats": stats, "output_path": elan_save_path}
     
     def process_folder(self, input_folder: str | Path, output_folder: str | Path, video_pattern: str = "*.mp4") -> Dict[str, Dict]:
-        """Process all videos in a folder (works with both CNN and LightGBM)."""
-        # Create output directories
+        """Process all videos in a folder. A failed video does not stop the others.
+
+        Returns:
+            One dict per video name, as from process_video, plus "error": the reason if the video failed, else None
+        """
         input_folder = Path(input_folder)
         output_folder = Path(output_folder)
+        if not input_folder.is_dir():
+            raise FileNotFoundError(f"Folder not found: {input_folder}")
         output_folder.mkdir(parents=True, exist_ok=True)
-        results = {}
         
         # Get all videos
         videos = [
             path
             for path in input_folder.rglob(video_pattern)
-            if path.is_file()
+            if path.is_file() and not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
         ]
         
-        for video_path in videos:
-            results[video_path.stem] = self.process_video(video_path, output_folder)
-            
-        return results
+        results = process_each_file(videos, lambda path: self.process_video(path, output_folder), output_folder)
+        no_result = {"stats": None, "output_path": None}  # for failed videos
+        return {path.stem: {**no_result, **result} for path, result in results.items()}

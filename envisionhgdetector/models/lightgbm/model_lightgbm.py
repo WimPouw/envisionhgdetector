@@ -19,7 +19,7 @@ from collections import deque
 from tqdm import tqdm
 from envisionhgdetector.config_schema import LIGHTGBM_Config
 from envisionhgdetector.state import Row, Labels, ModelNames, PredictionColumns
-from envisionhgdetector.utils import get_prediction, create_segments, open_video
+from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps, open_video
 from .lightgbm_utils import expand_predictions_to_frames
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
@@ -189,14 +189,7 @@ class LightGBMGestureModel(ModelTemplate):
         
         predictions = []
         sampled_landmarks = landmarks_per_frame[::stride]
-        usable_frames = sum(landmarks is not None for landmarks in sampled_landmarks)
-        if usable_frames < self.window_size:
-            print(f"Video contains {usable_frames} usable sampled frames; this model requires {self.window_size}. No predictions generated.")
-            return pd.DataFrame(columns=[
-                "frame_index", "prediction", "confidence",
-                "motion_confidence", "gesture_confidence",
-                "no_gesture_confidence", "timestamp",
-            ])
+        check_enough_frames(len(sampled_landmarks), self.window_size)
 
         for sampled_frame_number, landmarks in enumerate(
             tqdm(sampled_landmarks, desc="Predicting from landmarks", unit="frame")
@@ -246,17 +239,7 @@ class LightGBMGestureModel(ModelTemplate):
                 timestamp=timestamp
             ))
 
-        # Convert to DataFrame
-        results_df = pd.DataFrame(vars(prediction) for prediction in predictions)
-        
-        if results_df.empty:
-            return pd.DataFrame(columns=[
-                "frame_index", "prediction", "confidence",
-                "motion_confidence", "gesture_confidence",
-                "no_gesture_confidence", "timestamp",
-            ])
-
-        return results_df
+        return pd.DataFrame(vars(prediction) for prediction in predictions)
 
     def predict_video(
         self,
@@ -266,19 +249,14 @@ class LightGBMGestureModel(ModelTemplate):
     ) -> Tuple[pd.DataFrame, Dict[str, float], pd.DataFrame, np.ndarray]:
         """LightGBM prediction method with CNN-compatible output."""
         if stride < 1:
-            raise ValueError("stride must be atleast 1.")
+            raise ValueError("stride must be at least 1.")
+        fps = get_video_fps(video_path)
         with open_video(video_path) as cap:
-            fps = cap.get(cv2.CAP_PROP_FPS)
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
         print(f"Processing video with LightGBM: {fps:.1f}fps, {total_frames} frames")
 
         self.reset_buffer()
-        sampled_frames = (total_frames + stride - 1) // stride
-        if total_frames > 0 and sampled_frames < self.window_size:
-            print(f"Video contains {sampled_frames} sampled frames; this model requires {self.window_size}. No predictions generated.")
-            return pd.DataFrame(), {"error": "Video too short for model window size"}, pd.DataFrame(), np.empty((0, self.n_features), dtype=np.float32), []
-        
         predictions = []
         frame_number = 0
         valid_features = []  # Store extracted features for compatibility
@@ -343,27 +321,33 @@ class LightGBMGestureModel(ModelTemplate):
                 frame_number += 1
             progress_bar.close()
 
+        check_enough_frames((frame_number + stride - 1) // stride, self.window_size)
+        if total_frames <= 0:  # not every file states its length
+            total_frames = frame_number
+
         # Convert to DataFrame
         # vars is to convert to dict . TODO maybe add this as a method to Row class
         # sparse_results_df = pd.DataFrame(vars(p) for p in predictions)
         sparse_results_df = pd.DataFrame([prediction.to_dict() for prediction in predictions])
         
         if sparse_results_df.empty:
-            if len(self.landmarks_buffer) < self.window_size:
-                print(f"Video contains {len(self.landmarks_buffer)} usable sampled frames; this model requires {self.window_size}. No predictions generated.")
-            return pd.DataFrame(), {"error": "No predictions generated"}, pd.DataFrame(), np.array([]), np.array([])
+            print(f"Only {len(self.landmarks_buffer)} frames show a person, {self.window_size} are needed for a prediction. No gestures detected.")
+            sparse_results_df = empty_predictions(0, fps)
         
         print(f"Generated predictions for {len(sparse_results_df)} frames out of {total_frames} total frames.")
         # Apply thresholds (reuse existing logic)
-        sparse_results_df[PredictionColumns.PREDICTION] = sparse_results_df.apply(
-            lambda row: get_prediction(
-                no_gesture_confidence=row[PredictionColumns.NO_GESTURE_CONFIDENCE],
-                gesture_confidence=row[PredictionColumns.GESTURE_CONFIDENCE],
+        sparse_results_df[PredictionColumns.PREDICTION] = [
+            get_prediction(
+                no_gesture_confidence=no_gesture,
+                gesture_confidence=gesture,
                 motion_threshold=self.config.thresholds.motion_threshold,
                 gesture_threshold=self.config.thresholds.gesture_threshold
-            ),
-            axis=1
-        )
+            )
+            for no_gesture, gesture in zip(
+                sparse_results_df[PredictionColumns.NO_GESTURE_CONFIDENCE],
+                sparse_results_df[PredictionColumns.GESTURE_CONFIDENCE],
+            )
+        ]
         print(f"Applied thresholds: motion_threshold={self.config.thresholds.motion_threshold}, gesture_threshold={self.config.thresholds.gesture_threshold}")
 
         # Create segments

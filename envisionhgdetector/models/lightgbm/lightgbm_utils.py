@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from envisionhgdetector.state import Labels, PredictionColumns
+from envisionhgdetector.utils import empty_predictions
 
 # TODO check if cnn and lightgbm expand consistently- have 1 utils for both
 
@@ -20,9 +21,7 @@ def expand_predictions_to_frames(
         frame_df[PredictionColumns.TIMESTAMP] = frame_df[PredictionColumns.FRAME_INDEX] / fps if fps > 0 else np.nan
 
         if predictions.empty:
-            frame_df[PredictionColumns.PREDICTION] = Labels.NOGESTURE
-            frame_df[PredictionColumns.PREDICTION_AVAILABLE] = False
-            return frame_df
+            return empty_predictions(total_frames, fps)
 
         dense_df = frame_df.merge(
             predictions,

@@ -11,7 +11,7 @@ import pandas as pd
 from pathlib import Path
 from typing import Tuple, Dict, List
 
-from envisionhgdetector.utils import get_prediction, create_segments, get_video_fps 
+from envisionhgdetector.utils import check_enough_frames, create_segments, empty_predictions, get_prediction, get_video_fps
 from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import PredictionColumns, Row, Labels, ModelNames
 from .cnn_utils import build_cnn
@@ -67,9 +67,8 @@ class CNNGestureModel(ModelTemplate):
         Behaviorally, this is per-feature-frame majority voting, not per-original-video-frame prediction. Frames that are not represented in features cannot be recovered by this method alone.
         '''
         """Predict one binary label for every extracted feature frame."""
+        check_enough_frames(len(features), self.config.window_length)
         windows = create_windows(features, self.config.window_length, stride)
-        if len(windows) == 0:
-            return pd.DataFrame()
 
         window_predictions = self.model.predict(windows).reshape(-1)
 
@@ -139,31 +138,24 @@ class CNNGestureModel(ModelTemplate):
         '''
         One additional issue: results_df currently uses frame_index, while the video path also has frame_indices. They are not necessarily the same thing. Later, you should map the feature-frame indices back to frame_indices before treating them as original video-frame indices.
         '''
-        features, timestamps, frame_indices = self.video_processor.process_video(video_path)
-        print(f"Extracted {len(features)} feature frames from video: {video_path}")
-
-        if not features:
-            return pd.DataFrame(), {"error": "No features detected"}, pd.DataFrame(), np.array([]), []
-
         fps = get_video_fps(video_path)
-        results_df = self.predict_video_from_landmarks(features, fps, stride)
-        if not results_df.empty:
-            if len(timestamps) < len(results_df):
-                raise ValueError(
-                    "Video processor returned fewer timestamps than feature frames."
-                )
-            results_df[PredictionColumns.TIMESTAMP] = np.asarray(timestamps[:len(results_df)])
+        features, timestamps, _, n_frames, n_sampled_frames = self.video_processor.process_video(video_path)
+        print(f"Extracted {len(features)} feature frames from video: {video_path}")
+        check_enough_frames(n_sampled_frames, self.config.window_length)
+
+        if len(features) < self.config.window_length:
+            print(f"Only {len(features)} frames show a person, {self.config.window_length} are needed for a prediction. No gestures detected.")
+            results_df = empty_predictions(n_frames, fps)
+        else:
+            results_df = self.predict_video_from_landmarks(features, fps, stride)
+            results_df[PredictionColumns.TIMESTAMP] = np.asarray(timestamps)
 
         print("Creating Segments")
-        try:
-            segments = create_segments(
-                results_df,
-                min_gap_s=self.config.thresholds.min_gap_s,
-                min_length_s=self.config.thresholds.min_length_s
-            )
-        except Exception as e:
-            print(f"Error creating segments: {e}")
-            segments = pd.DataFrame()
+        segments = create_segments(
+            results_df,
+            min_gap_s=self.config.thresholds.min_gap_s,
+            min_length_s=self.config.thresholds.min_length_s
+        )
 
         print(f"Created {len(segments)} segments from predictions.")
 

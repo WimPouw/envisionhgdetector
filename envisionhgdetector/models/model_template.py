@@ -38,7 +38,7 @@ class ModelTemplate(ABC):
         The result should use the columns in ``state.PredictionColumns``:
         frame_index, prediction, confidence, motion_confidence,
         gesture_confidence, no_gesture_confidence, timestamp.
-        Return an empty DataFrame with these columns when no predictions exist.
+        Raise an error if there are fewer frames than the model needs.
         """
 
     @abstractmethod
@@ -50,7 +50,10 @@ class ModelTemplate(ABC):
         Predictions use ``state.PredictionColumns``. Segments use start_time,
         end_time, labelid, label, and duration. ``features`` contains the
         extracted model features; ``timestamps`` identifies their source times
-        in seconds. Keep this five-item result even when no frames are usable.
+        in seconds.
+
+        Raise an error if the video cannot be read or is too short. A video without
+        enough frames that show a person is a normal result: see ``utils.empty_predictions``.
         """
 
 

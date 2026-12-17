@@ -6,7 +6,7 @@ from typing import Dict, Optional
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, process_each_file, return_path
 
 # TODO - create elan checks if model column exists and creates separate tiers for each model (CNN, LightGBM)
 # do we implement that?
@@ -108,74 +108,70 @@ class CombinedGestureDetector:
         elan_only: bool = False,
         stride: int = 1,
     ) -> Dict[str, object]:
-        """Save fused predictions/segments and per-model segments for later rendering."""
+        """Save fused predictions/segments and per-model segments for later rendering.
+
+        Raises an error if the video cannot be processed. A video without a person is not an error.
+        """
         video_path = Path(video_path)
         output_folder = Path(output_folder)
         if not video_path.exists():
-            return {"error": f"Video not found: {video_path}"}
+            raise FileNotFoundError(f"Video not found: {video_path}")
 
-        output_folder.mkdir(parents=True, exist_ok=True)
         video_name = video_path.stem
+        predictions, stats, segments, _, timestamps = self.predict_video(
+            video_path,
+            stride=stride,
+        )
+        output_folder.mkdir(parents=True, exist_ok=True)
+        if not elan_only:
+            predictions_path = return_path("predictions", output_folder, video_name)
+            segments_path = return_path("segments", output_folder, video_name)
+            predictions.to_csv(predictions_path, index=False)
+            segments.to_csv(segments_path, index=False)
 
-        try:
-            predictions, stats, segments, _, timestamps = self.predict_video(
-                video_path,
-                stride=stride,
-            )
-            if predictions.empty:
-                return {"error": "No predictions generated"}
+            for model_name, detector in (
+                (ModelNames.CNN_B, self.cnn_detector),
+                (ModelNames.LIGHTGBM, self.lgbm_detector),
+            ):
+                prediction_column = f"{model_name}_{PredictionColumns.PREDICTION}"
+                model_predictions = predictions[[
+                    PredictionColumns.FRAME_INDEX,
+                    PredictionColumns.TIMESTAMP,
+                    prediction_column,
+                ]].rename(columns={prediction_column: PredictionColumns.PREDICTION})
+                model_segments = create_segments(
+                    model_predictions,
+                    min_gap_s=detector.config.thresholds.min_gap_s,
+                    min_length_s=detector.config.thresholds.min_length_s,
+                )
+                model_segments_path = return_path(
+                    "segments", output_folder, video_name, model_name=model_name,
+                )
+                model_segments.to_csv(model_segments_path, index=False)
 
-            if not elan_only:
-                predictions_path = return_path("predictions", output_folder, video_name)
-                segments_path = return_path("segments", output_folder, video_name)
-                predictions.to_csv(predictions_path, index=False)
-                segments.to_csv(segments_path, index=False)
-
-                for model_name, detector in (
-                    (ModelNames.CNN_B, self.cnn_detector),
-                    (ModelNames.LIGHTGBM, self.lgbm_detector),
-                ):
-                    prediction_column = f"{model_name}_{PredictionColumns.PREDICTION}"
-                    model_predictions = predictions[[
-                        PredictionColumns.FRAME_INDEX,
-                        PredictionColumns.TIMESTAMP,
-                        prediction_column,
-                    ]].rename(columns={prediction_column: PredictionColumns.PREDICTION})
-                    model_segments = create_segments(
-                        model_predictions,
-                        min_gap_s=detector.config.thresholds.min_gap_s,
-                        min_length_s=detector.config.thresholds.min_length_s,
-                    )
-                    model_segments_path = return_path(
-                        "segments", output_folder, video_name, model_name=model_name,
-                    )
-                    model_segments.to_csv(model_segments_path, index=False)
-
-                if hasattr(self, "last_cnn_features") and len(self.last_cnn_features) > 0:
-                    np.save(
-                        return_path("features", output_folder, video_name, model_name="cnn"),
-                        np.asarray(self.last_cnn_features),
-                    )
-                if hasattr(self, "last_lgbm_features") and len(self.last_lgbm_features) > 0:
-                    np.save(
-                        return_path("features", output_folder, video_name, model_name="lightgbm"),
-                        np.asarray(self.last_lgbm_features),
-                    )
+            if hasattr(self, "last_cnn_features") and len(self.last_cnn_features) > 0:
+                np.save(
+                    return_path("features", output_folder, video_name, model_name="cnn"),
+                    np.asarray(self.last_cnn_features),
+                )
+            if hasattr(self, "last_lgbm_features") and len(self.last_lgbm_features) > 0:
+                np.save(
+                    return_path("features", output_folder, video_name, model_name="lightgbm"),
+                    np.asarray(self.last_lgbm_features),
+                )
 
 
-            elan_path = return_path("elan", output_folder, video_name)
-            create_elan_file(
-                video_path=video_path,
-                output_path=elan_path,
-                segments_df=segments,
-            )
+        elan_path = return_path("elan", output_folder, video_name)
+        create_elan_file(
+            video_path=video_path,
+            output_path=elan_path,
+            segments_df=segments,
+        )
 
-            return {
-                "stats": stats,
-                "output_path": elan_path,
-            }
-        except Exception as error:
-            return {"error": str(error)}
+        return {
+            "stats": stats,
+            "output_path": elan_path,
+        }
 
     def process_folder(
         self,
@@ -184,20 +180,27 @@ class CombinedGestureDetector:
         video_pattern: str = "*.mp4",
         stride: int = 1,
     ) -> Dict[str, Dict[str, object]]:
-        """Process every matching video with both models."""
+        """Process every matching video with both models. A failed video does not stop the others.
+
+        Returns:
+            One dict per file name, as from process_video, plus "error": the reason if the video failed, else None
+        """
         input_folder = Path(input_folder)
         output_folder = Path(output_folder)
+        if not input_folder.is_dir():
+            raise FileNotFoundError(f"Folder not found: {input_folder}")
         output_folder.mkdir(parents=True, exist_ok=True)
-        results = {}
-        for video_path in input_folder.glob(video_pattern):
-            if video_path.name.startswith("."):  # hidden files, e.g. "._video.mp4" from macOS
-                continue
-            results[video_path.name] = self.process_video(
-                video_path,
-                output_folder,
-                stride=stride,
-            )
-        return results
+        video_paths = [
+            path for path in input_folder.glob(video_pattern)
+            if not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
+        ]
+        results = process_each_file(
+            video_paths,
+            lambda path: self.process_video(path, output_folder, stride=stride),
+            output_folder,
+        )
+        no_result = {"stats": None, "output_path": None}  # for failed videos
+        return {path.name: {**no_result, **result} for path, result in results.items()}
 
     def predict_labels_from_landmarks(
         self,

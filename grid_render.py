@@ -56,8 +56,6 @@ def render_grid_pipeline(
     if detect_and_label:
         detector = GestureDetector(model_type="lightgbm")
         result = detector.process_video(video_path, output_folder)
-        if result.get("error"):
-            raise RuntimeError(f"Detection failed: {result.get('error')}")
         label_video(
             video_path=video_path,
             output_folder=output_folder,
