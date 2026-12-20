@@ -2,7 +2,6 @@
 
 import json
 import sys
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -17,7 +16,7 @@ from envisionhgdetector.state import VALID_MODEL_NAMES
 
 
 def load_default(name):
-    return train.load_config(name, train.CONFIGS_DIR / f"{name}.yaml", quick=False)
+    return train.load_config(name, train.CONFIGS_DIR / f"{name}.yaml", npz_path=None, quick=False)
 
 
 @pytest.mark.parametrize("name", VALID_MODEL_NAMES)
@@ -35,12 +34,9 @@ def test_sweep_parameters_are_settings(name):
 @pytest.mark.parametrize("name", VALID_MODEL_NAMES)
 def test_train_script(name, tmp_path, monkeypatch):
     generate_mock_dataset(tmp_path / "mock.npz")
-    config = load_default(name)
-    config.data = replace(config.data, npz_path=str(tmp_path / "mock.npz"))
-    config.to_yaml(tmp_path / "config.yaml")
     monkeypatch.setattr(sys, "argv", [
         "train.py", "--model", name, "--mode", "cv", "--quick", "--no-wandb",
-        "--config", str(tmp_path / "config.yaml"), "--output-dir", str(tmp_path / "results"),
+        "--npz-path", str(tmp_path / "mock.npz"), "--output-dir", str(tmp_path / "results"),
     ])
     train.main()
     assert "mean_balanced_accuracy" in json.loads((tmp_path / "results" / "results.json").read_text())
@@ -51,7 +47,7 @@ def test_config_of_the_best_run(name, tmp_path):
     config = load_default(name)
     config.apply_sweep_values({"model": {"learning_rate": 0.5}} if name == "lightgbm" else {"model": {"dense_units": 7}})
     save_config(name, train.describe_run(config), "entity/project/run", tmp_path / "best.yaml")
-    best = train.load_config(name, tmp_path / "best.yaml", quick=False)
+    best = train.load_config(name, tmp_path / "best.yaml", npz_path=None, quick=False)
     assert best.to_dict() == config.to_dict()
     assert best.provenance["wandb_run"] == "entity/project/run"
     with pytest.raises(ValueError, match="no settings"):

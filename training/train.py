@@ -6,14 +6,14 @@ Run from the repository folder:
     python training/train.py --model cnn_b --mode final         # train on all clips, for use in inference
     python training/train.py --model cnn_b --mode sweep         # search for better settings with W&B
 
-Runs are logged to W&B, unless --no-wandb is given. Add --quick to test if everything works.
+Runs are logged to W&B, unless --no-wandb is given. Run quick_test.py first to see if everything works.
 """
 
 import argparse
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from envision_training.cnn_trainer import CNNTrainer
 from envision_training.lgbm_trainer import LGBMTrainer
@@ -28,8 +28,11 @@ TRAINERS = {ModelNames.CNN_B: CNNTrainer, ModelNames.LIGHTGBM: LGBMTrainer}
 WANDB_PROJECTS = {ModelNames.CNN_B: "envisionhg-cnn", ModelNames.LIGHTGBM: "envisionhg-lgbm"}
 
 
-def load_config(model_name: str, path: Path, quick: bool) -> Config:
+def load_config(model_name: str, path: Path, npz_path: Optional[Path], quick: bool) -> Config:
+    """Load a config file. npz_path replaces the dataset in the file, unless it is None."""
     config = CONFIG_CLASSES[model_name][0].from_yaml(path)
+    if npz_path is not None:
+        config.data = replace(config.data, npz_path=str(npz_path))
     if quick:
         config.validation = replace(config.validation, n_folds=2)
         if model_name == ModelNames.CNN_B:
@@ -51,14 +54,14 @@ def describe_run(config: Config) -> Dict[str, Any]:
 def run_sweep(args: argparse.Namespace, config_path: Path, run_name: str, output_dir: Path) -> None:
     import wandb
 
-    sweep = load_config(args.model, config_path, args.quick).sweep
+    sweep = load_config(args.model, config_path, args.npz_path, args.quick).sweep
     if sweep is None:
         raise ValueError(f"{config_path} has no sweep section.")
     sweep_id = wandb.sweep({**sweep, "name": run_name}, project=args.project)
 
     def run_trial():
         with wandb.init() as run:
-            config = load_config(args.model, config_path, args.quick)  # again, so no values of the previous run are left
+            config = load_config(args.model, config_path, args.npz_path, args.quick)  # again, so no values of the previous run are left
             config.apply_sweep_values(dict(run.config))
             run.config.update(describe_run(config))
             train_cv(TRAINERS[args.model], config, output_dir / run.id, use_wandb=True)
@@ -71,6 +74,7 @@ def main():
     parser.add_argument("--model", choices=VALID_MODEL_NAMES, required=True)
     parser.add_argument("--mode", choices=["cv", "holdout", "final", "sweep"], required=True)
     parser.add_argument("--config", type=Path, help="Config file (default: the file of the model in training/configs)")
+    parser.add_argument("--npz-path", type=Path, help="Training dataset (default: npz_path in the config file)")
     parser.add_argument("--output-dir", type=Path, help="Where to save the results (default: a new folder in output/)")
     parser.add_argument("--quick", action="store_true", help="Test run: 2 folds and very short training")
     parser.add_argument("--no-wandb", action="store_true", help="Do not log to W&B")
@@ -89,7 +93,7 @@ def main():
         run_sweep(args, config_path, run_name, output_dir)
         return
 
-    config = load_config(args.model, config_path, args.quick)
+    config = load_config(args.model, config_path, args.npz_path, args.quick)
     if not args.no_wandb:
         import wandb
         wandb.init(project=args.project, name=run_name, config=describe_run(config))
