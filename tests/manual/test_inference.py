@@ -1,4 +1,4 @@
-# from parent folder: python -m tests.test_inference
+# from parent folder: python -m tests.manual.test_inference
 import numpy as np
 from pathlib import Path
 
@@ -97,7 +97,6 @@ def test_realtime_gesture_detector():
         camera_index=1,
         show_display=True,
         save_video=True,
-        apply_post_processing=True,
     )
 
 

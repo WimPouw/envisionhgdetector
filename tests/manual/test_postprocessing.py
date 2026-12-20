@@ -1,4 +1,4 @@
-# from parent folder: python -m tests.test_postprocessing
+# from parent folder: python -m tests.manual.test_postprocessing
 from pathlib import Path
 from envisionhgdetector import PostProcessing
 
