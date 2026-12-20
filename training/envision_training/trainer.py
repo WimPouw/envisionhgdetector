@@ -140,22 +140,20 @@ def train_cv(trainer_class: Type[Trainer], config: Config, output_dir: Path, use
     return summary
 
 
-def train_holdout(
-    trainer_class: Type[Trainer], config: Config, output_dir: Path, test_ratio: float, inner_val_ratio: float, use_wandb: bool
-) -> Dict[str, Any]:
+def train_holdout(trainer_class: Type[Trainer], config: Config, output_dir: Path, use_wandb: bool) -> Dict[str, Any]:
     """Train on part of the speakers and test on the others.
 
-    inner_val_ratio of the training videos decide when to stop early, so the test speakers have
-    no influence on the training.
+    Some of the training speakers decide when to stop early, so the test speakers have no influence
+    on the training.
     """
     log = _get_log(use_wandb)
     set_seeds(config.training.seed)
     dataset = _load_dataset(config)
     labels, min_length = config.data.class_labels, config.data.min_video_length
     speaker_map = get_speaker_video_map(dataset, labels, min_length)
-    train_speakers, test_speakers = create_holdout_split(speaker_map, test_ratio)
+    train_speakers, test_speakers = create_holdout_split(speaker_map, config.validation.test_ratio)
     fit_speakers, val_speakers = create_holdout_split(
-        {speaker: speaker_map[speaker] for speaker in train_speakers}, inner_val_ratio
+        {speaker: speaker_map[speaker] for speaker in train_speakers}, config.validation.early_stopping_ratio
     )
 
     videos, corpora = extract_videos_for_speakers(dataset, fit_speakers, labels, min_length)

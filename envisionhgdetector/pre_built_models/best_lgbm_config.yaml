@@ -33,6 +33,8 @@ training:
 
 validation:
   n_folds: 3
+  test_ratio: 0.3
+  early_stopping_ratio: 0.15
   eval_threshold: 0.5
 
 provenance:

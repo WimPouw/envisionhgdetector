@@ -1,6 +1,9 @@
 __pycache__/
 
 build/
+/data/
+/output/
+/wandb/
 dist/
 envisionhgdetector/output_realtime/
 envisionhgdetector.egg-info/

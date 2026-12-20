@@ -133,9 +133,14 @@ class ValidationConfig:
     """Settings of cross-validation and holdout. No speaker is in both training and validation."""
 
     n_folds: int
+    test_ratio: float  # holdout: part of the clips used for testing
+    early_stopping_ratio: float  # holdout: part of the other clips that decide when to stop early
     eval_threshold: float  # gesture probability from which a window counts as Gesture in the metrics
 
     def __post_init__(self):
+        for name in ("test_ratio", "early_stopping_ratio"):
+            if not 0 < getattr(self, name) < 1:
+                raise ValueError(f"{name} must be between 0 and 1, got {getattr(self, name)!r}.")
         if not 0 <= self.eval_threshold <= 1:
             raise ValueError(f"eval_threshold must be between 0 and 1, got {self.eval_threshold!r}.")
 

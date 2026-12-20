@@ -1,0 +1,2 @@
+# Only needed for training, on top of the requirements of envisionhgdetector
+wandb>=0.22.3

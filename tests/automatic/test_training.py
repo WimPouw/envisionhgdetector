@@ -31,7 +31,7 @@ def setup(request, mock_file):
     trainer_class, config_class = request.param
     config = config_class.from_yaml(PRE_BUILT_MODELS_DIR / DEFAULT_CONFIGS[trainer_class.model_name])
     config.data = replace(config.data, npz_path=str(mock_file))
-    config.validation = replace(config.validation, n_folds=2)
+    config.validation = replace(config.validation, n_folds=2, early_stopping_ratio=0.3)
     if config_class is CNNConfig:
         config.training = replace(config.training, epochs=1, steps_per_epoch=2)
     else:
@@ -83,7 +83,7 @@ def test_cross_validation(setup, tmp_path):
 
 def test_holdout(setup, tmp_path):
     trainer_class, config = setup
-    results = train_holdout(trainer_class, config, tmp_path, test_ratio=0.3, inner_val_ratio=0.3, use_wandb=False)
+    results = train_holdout(trainer_class, config, tmp_path, use_wandb=False)
     assert 0 <= results["balanced_accuracy"] <= 1
     assert (tmp_path / WEIGHTS[trainer_class.model_name]).exists()
 

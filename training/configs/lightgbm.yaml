@@ -1,0 +1,86 @@
+# Settings for training LightGBM. train.py uses this file by default.
+
+data:
+  npz_path: data/world_landmarks_v1.npz  # made by build_dataset.py
+  class_labels: [NoGesture, Gesture]
+  min_video_length: 25
+
+features:
+  set: engineered
+  window_length: 5
+  target_fps: null  # every frame
+
+model:
+  num_leaves: 63
+  max_depth: 7
+  learning_rate: 0.03
+  n_estimators: 1000
+  min_data_in_leaf: 50
+  feature_fraction: 0.85
+  bagging_fraction: 0.8
+  bagging_freq: 5
+  lambda_l1: 0.1
+  lambda_l2: 0.1
+  class_weight_power: 0.5  # 0: all windows count the same, 1: both classes count the same
+  objective: multiclass
+  boosting_type: gbdt
+  metric: multi_logloss
+
+training:
+  window_stride: 2
+  early_stopping_rounds: 100  # not used in final training, which has no validation clips
+  seed: 42
+
+validation:
+  n_folds: 3
+  test_ratio: 0.3
+  early_stopping_ratio: 0.15
+  eval_threshold: 0.5
+
+# Values to try with --mode sweep, per section. All other settings keep the values above
+sweep:
+  method: bayes
+  metric:
+    name: mean_balanced_accuracy  # mean of the folds
+    goal: maximize
+  parameters:
+    model:
+      parameters:
+        num_leaves:
+          distribution: int_uniform
+          min: 15
+          max: 127
+        max_depth:
+          distribution: int_uniform
+          min: 3
+          max: 10
+        learning_rate:
+          distribution: log_uniform_values
+          min: 0.01
+          max: 0.1
+        n_estimators:
+          values: [500, 800, 1000, 1500, 2000]
+        min_data_in_leaf:
+          distribution: int_uniform
+          min: 20
+          max: 100
+        feature_fraction:
+          distribution: uniform
+          min: 0.5
+          max: 1.0
+        bagging_fraction:
+          distribution: uniform
+          min: 0.5
+          max: 1.0
+        lambda_l1:
+          distribution: log_uniform_values
+          min: 0.001
+          max: 1.0
+        lambda_l2:
+          distribution: log_uniform_values
+          min: 0.001
+          max: 1.0
+        class_weight_power:
+          distribution: uniform
+          min: 0.0
+          max: 1.0

@@ -3,6 +3,7 @@
 import os
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""  # must be set before TensorFlow is imported: the tests run on the CPU
+os.environ["OMP_NUM_THREADS"] = "4"  # LightGBM would use all cores, which is slow on a busy computer
 
 import numpy as np
 import pytest

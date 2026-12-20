@@ -13,6 +13,7 @@ import numpy as np
 
 from envisionhgdetector.features.landmarks import (
     LEFT_WRIST_INDEX,
+    NUM_UPPER_BODY_LANDMARKS,
     POSE_LANDMARKS,
     RIGHT_WRIST_INDEX,
     WORLD_FEATURE_NAMES,
@@ -68,6 +69,9 @@ def generate_mock_dataset(output_path: Path, n_videos: int = 40) -> None:
 
         data[f"{label}_landmarks"] = landmarks
         data[f"{label}_metadata"] = metadata
+        data[f"{label}_n_videos"] = n_videos
+        data[f"{label}_n_frames"] = sum(len(clip) for clip in landmarks)
+        data[f"{label}_n_landmarks"] = NUM_UPPER_BODY_LANDMARKS
 
     data["feature_names"] = np.array(WORLD_FEATURE_NAMES)
     output_path.parent.mkdir(parents=True, exist_ok=True)

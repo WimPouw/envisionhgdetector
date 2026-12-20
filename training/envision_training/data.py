@@ -52,7 +52,7 @@ def load_structured_dataset(config: DataConfig, target_fps: Optional[float]) -> 
 
     dataset: Dict[str, Any] = {}
     with np.load(npz_path, allow_pickle=True) as data:  # can run hidden code: only open files you trust
-        labels_in_file = sorted(key.removesuffix("_landmarks") for key in data.files if key.endswith("_landmarks"))
+        labels_in_file = sorted(key.removesuffix("_metadata") for key in data.files if key.endswith("_metadata"))
         if labels_in_file != sorted(config.class_labels):
             raise ValueError(
                 f"The labels in {npz_path} are {labels_in_file}, but class_labels in the config "
