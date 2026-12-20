@@ -6,6 +6,7 @@ import pytest
 from envisionhgdetector import CombinedGestureDetector
 from envisionhgdetector.combined_detection import combine_predictions
 from envisionhgdetector.config_schema import Thresholds
+from envisionhgdetector.rendering.label_video import _get_graph_lines
 from envisionhgdetector.state import Labels
 from envisionhgdetector.utils import create_predictions, get_prediction, postprocess_predictions
 
@@ -50,3 +51,9 @@ def test_detector_on_landmarks():
         assert (combined[column] == Labels.GESTURE).all()
     with pytest.raises(ValueError, match="weights"):
         CombinedGestureDetector(cnn_weight=0, lgbm_weight=0)
+
+
+def test_label_video_shows_a_line_per_model():
+    combined = combine_predictions(CNN, LGBM, cnn_weight=0.5, lgbm_weight=0.5, gesture_threshold=0.5)
+    assert [name for name, _, _ in _get_graph_lines(combined)] == ["CNN", "LightGBM"]
+    assert [name for name, _, _ in _get_graph_lines(CNN)] == ["G"]

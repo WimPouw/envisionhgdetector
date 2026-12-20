@@ -5,11 +5,29 @@ import pandas as pd
 import warnings
 from tqdm import tqdm
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.config_schema import Thresholds
-from envisionhgdetector.state import Labels, PredictionColumns, SegmentColumns, color_map
+from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, SegmentColumns, color_map
 from envisionhgdetector.utils import process_each_file, return_path
 from .helpers import get_label_at_time, get_confidence_window, validate_prediction_times, fix_codex
+
+
+# Name in the legend, column in the predictions and colour (BGR) of the lines in the confidence graph
+SINGLE_MODEL_LINE = ("G", PredictionColumns.GESTURE_CONFIDENCE, (0, 204, 204))
+COMBINED_LINES = (
+    ("CNN", f"{ModelNames.CNN_B}_{PredictionColumns.GESTURE_CONFIDENCE}", (255, 160, 80)),  # blue
+    ("LightGBM", f"{ModelNames.LIGHTGBM}_{PredictionColumns.GESTURE_CONFIDENCE}", (0, 140, 255)),  # orange
+)
+GraphLine = Tuple[str, np.ndarray, Tuple[int, int, int]]  # name, gesture probability of every frame, colour
+
+
+def _get_graph_lines(predictions: pd.DataFrame) -> List[GraphLine]:
+    """Return the line of the model, or one line per model for results of CombinedGestureDetector."""
+    is_combined = all(column in predictions for _, column, _ in COMBINED_LINES)
+    return [
+        (name, predictions[column].to_numpy(dtype=float), color)
+        for name, column, color in (COMBINED_LINES if is_combined else (SINGLE_MODEL_LINE,))
+    ]
 
 
 def label_video_batch(
@@ -65,6 +83,9 @@ def label_video(
     window_duration: Optional[float] = None
 ):
     """Render a video using inference files under output_folder/videos/<video stem>/.
+
+    The video shows the label and a graph of the gesture probability. For results of
+    CombinedGestureDetector, the label is the combined one, and the graph has one line per model.
 
     Raises an error if the video or a file it needs is missing, or if rendering fails. The saved
     predictions are only needed for plot_confidence.
@@ -147,11 +168,11 @@ def _render_labeled_video(
         if missing:
             raise ValueError(f"Predictions are missing columns: {sorted(missing)}")
         times = validate_prediction_times(predictions_df[PredictionColumns.TIMESTAMP])
-        gesture_conf = predictions_df[PredictionColumns.GESTURE_CONFIDENCE].to_numpy(dtype=float)
+        graph_lines = _get_graph_lines(predictions_df)
         # NaN confidence values are allowed and skipped when drawing curves.
-        if np.isinf(gesture_conf).any():
+        if any(np.isinf(confidence).any() for _, confidence, _ in graph_lines):
             raise ValueError("Confidence values must not be infinite.")
-        has_predictions = np.isfinite(gesture_conf).sum() >= 2
+        has_predictions = any(np.isfinite(confidence).sum() >= 2 for _, confidence, _ in graph_lines)
         if has_predictions:
             min_time, max_time = times.min(), times.max()
         else:
@@ -222,7 +243,7 @@ def _render_labeled_video(
                 frame = _draw_confidence_graph(
                     frame, graph_layout, min_time, max_time,
                     times, output_time, window_duration,
-                    gesture_conf, gesture_threshold
+                    graph_lines, gesture_threshold
                 )
 
             out.write(frame)
@@ -237,7 +258,7 @@ def _render_labeled_video(
     
     print(f"Video labeled at {output_fps}fps saved to {output_path}")
 
-def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, gesture_conf, gesture_threshold):
+def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, output_time, window_duration, graph_lines, gesture_threshold):
     # Fixed y-axis parameters for absolute scale
     y_min = 0.0
     y_max = 1.0
@@ -301,9 +322,9 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
     mask = (times >= window_start) & (times <= window_end)
     if np.any(mask):
         window_times = times[mask]
-        # Plot confidence line
-        if gesture_conf is not None:
-            frame = _draw_confidence_line(frame, gesture_conf, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=(0, 204, 204))
+        # Plot confidence lines
+        for _, confidence, color in graph_lines:
+            frame = _draw_confidence_line(frame, confidence, window_times, window_start, window_duration, graph_pos_x, graph_pos_y, graph_width, graph_height, y_min, y_max, mask, color=color)
     
     # Add current time indicator
     x_current = graph_pos_x + int(((output_time - window_start) / window_duration) * graph_width)
@@ -315,8 +336,10 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
     
     # Add legend
     legend_y = graph_pos_y + graph_height + 15
-    cv2.putText(frame, "G", (graph_pos_x + 5, legend_y), 
-                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 204, 204), 1)
+    legend_x = graph_pos_x + 5
+    for name, _, color in graph_lines:
+        cv2.putText(frame, name, (legend_x, legend_y), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
+        legend_x += cv2.getTextSize(name, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)[0][0] + 10
 
     return frame
 

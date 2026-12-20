@@ -131,7 +131,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
     '''
     Args:
         output_type (str): Inference files ("features", "segments", "elan", "predictions"),
-            rendered videos ("labeled_video", "comparison_video", "grid_video", "grid_gif"), retracking outputs
+            rendered videos ("labeled_video", "grid_video", "grid_gif"), retracking outputs
             ("retracked_video", "world_landmarks", "world_visibility_scores",
             "image_landmarks", "image_visibility_scores"), or segment outputs
             ("segment_videos", "segment_features"), analysis files
@@ -176,7 +176,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
         return video_output_folder
     if output_type in ("features", "segments", "predictions", "elan"):
         video_output_folder = video_output_folder / DIRS.INFERENCE
-    elif output_type in ("labeled_video", "comparison_video", "grid_video", "grid_gif"):
+    elif output_type in ("labeled_video", "grid_video", "grid_gif"):
         video_output_folder = video_output_folder / DIRS.POSTPROCESSING
     elif output_type in (
         "retracked_video", "world_landmarks", "world_visibility_scores",
@@ -197,8 +197,6 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
             return_name = f"{video_name}{model_suffix}_segments.csv"
         case "labeled_video":
             return_name = f"{video_name}_labeled.mp4"
-        case "comparison_video":
-            return_name = f"{video_name}_comparison.mp4"
         case "grid_video":
             return_name = f"{video_name}_grid.mp4"
         case "grid_gif":

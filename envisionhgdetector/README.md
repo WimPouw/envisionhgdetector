@@ -314,7 +314,7 @@ from envisionhgdetector import label_video
 label_video(video_path="input/example.mp4", output_folder="output/lightgbm")
 ```
 
-All file-based inference, rendering, and postprocessing calls receive the dataset output root, not `videos/` or a per-video directory. `label_video_batch` does the same for all videos in a folder, without its subfolders. For results of the combined detector, `label_video_combined` (in `envisionhgdetector.rendering`) also shows the labels of each model, and saves `example_comparison.mp4`.
+All file-based inference, rendering, and postprocessing calls receive the dataset output root, not `videos/` or a per-video directory. `label_video_batch` does the same for all videos in a folder, without its subfolders. For results of the combined detector, the video shows the combined label, and the graph has one line per model, so you can see where they disagree.
 
 The older `video_output_folder` / `videos_output_folder` keyword names are replaced by `output_folder`. Realtime session output remains separate from this layout.
 
