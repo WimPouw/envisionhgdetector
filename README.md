@@ -1,32 +1,30 @@
 # EnvisionHGDetector: Co-speech Hand Gesture Detection Python Package
 A Python package for detecting and classifying hand gestures using MediaPipe Holistic and deep learning.
-> **[conflict: refactoring vs patch-1]** author line. Refactoring version first, patch-1 version second.
 
-<div align="center">Wim Pouw (w.pouw@tilburguniversity.edu), Sharjeel Ahmed Shaikh (shaikh1@uni-potsdam.de), Bosco Yung, James Trujillo, Gerard de Melo, Babajide Owoyele (babajide.owoyele@hpi.de)</div>
-
-<div align="center">Wim Pouw (w.pouw@tilburguniversity.edu), Sharjeel Shaikh (sharjeel.shaikh@guest.hpi.de), Bosco Yung, James Trujillo, Gerard de Melo, Babajide Owoyele (babajide.owoyele@hpi.de)</div>
-
+<div align="center">Wim Pouw (w.pouw@tilburguniversity.edu), Sharjeel Ahmed Shaikh (shaikh1@uni-potsdam.de), Bosco Yung, James Trujillo, Antonio Rueda-Toicen, Gerard de Melo, Babajide Owoyele (babajide.owoyele@hpi.de)</div>
 
 <div align="center">
 <img src="images/ex.gif" alt="Hand Gesture Detection Demo">
 </div>
 
 ## Info
-Please go to [UsingEnvisionHGDetector](https://envisionbox.org/embedded_UsingEnvisionHGdetector_package.html) for notebook tutorial on how to use this package. This package provides a straightforward way to detect hand gestures in a variety of videos using a combination of MediaPipe Holistic features and a pre-trained convolutional neural network (CNN)/ LightGBM classifier. If your looking to just quickly generate isolate some gestures into elan, this is the package for you. Do note that annotation by human annotators will still be superior as compared to this gesture coder.
+Please go to [UsingEnvisionHGDetector](https://envisionbox.org/embedded_UsingEnvisionHGdetector_package.html) for notebook tutorial on how to use this package. This package provides a straightforward way to detect hand gestures in a variety of videos using a combination of MediaPipe Holistic features and a pre-trained convolutional neural network (CNN) or LightGBM classifier. If you are looking to quickly isolate some gestures into ELAN, this is the package for you. Do note that annotation by human annotators will still be superior to this gesture coder.
 
 The package performs:
 
-* Feature extraction using MediaPipe Holistic (hand, body, and face features)
-* Post-hoc gesture detection using a pre-trained CNN model or LIGHTGBM model, that we trained on SAGA, SAGA++, ECOLANG, TEDM3D, MULTISIMO, GESRES dataset, and the ZHUBO, open gesture annotated datasets.
+* Feature extraction using MediaPipe Holistic. The current models use the body landmarks of the upper body
+* Post-hoc gesture detection using a pre-trained CNN or LightGBM model, or both combined. We trained them on open gesture-annotated datasets: SAGA, SAGA++, ECOLANG, TEDM3D, MULTISIMO, GESRES and ZHUBO
 * Real-time Webcam Detection: Live gesture detection with configurable parameters
 * Automatic annotation of videos with gesture classifications
-* Output generation in CSV format and ELAN files, and video labeled
+* Output as CSV files, ELAN files and labeled videos
 * Kinematic analysis: DTW distance matrices and gesture similarity visualization
 * Interactive dashboard: Explore gesture spaces and kinematic features
 
 Currently, the detector can identify:
-- Just a general hand gesture, ("Gesture" vs. "NoGesture")
-- Movement patterns ("Move"; this is only trained on SAGA, SAGA++, and Multisimo, because these are annotated movements that cannot be classified as gestures, ex: nose scratching); it will therefore be a more unreliable category.
+- Just a general hand gesture ("Gesture" vs. "NoGesture")
+- Movements that are not gestures, ex: nose scratching, count as "NoGesture". Earlier versions had a separate and less reliable category for them ("Move").
+
+The detector expects one person per video.
 
 ## Usage
 
@@ -37,44 +35,53 @@ For installation, CLI commands, and Python examples, see the [package usage guid
 - To train the models on your own data, see the [training guide](training/README.md).
 - To change the code or add a model, see the [development guide](DEVELOPMENT.md).
 
-> **[from patch-1]** Installation and Quick Start. Written for the old API (e.g. `cnn_motion_threshold`, `utils.cut_video_by_segments`, `python app.py` dashboard); check against the current code.
-
 ## Installation
 Consider creating a conda environment first.
 ```bash
-conda create -n envision python==3.10
+conda create -n envision python=3.10
 conda activate envision
-(envision) pip install envisionhgdetector
+pip install envisionhgdetector
 ```
-otherwise install like this (Note: Ensure python = 3.10)
+Otherwise install like this (Note: Ensure python = 3.10)
 ```bash
 pip install envisionhgdetector
 ```
 
-Note: This package is CPU-only for wider compatibility and ease of use.
+Note: This package is CPU-only for wider compatibility and ease of use. On Macs with an Apple chip (M1 or later), follow the [Mac steps](DEVELOPMENT.md#gpu) in the development guide.
 
 ## Quick Start
 
+Set your folders once. The examples below use them:
+```python
+input_folder = "path/to/videos"
+output_folder = "path/to/output"
+```
+
 ### Batch Video Processing
 ```python
-from envisionhgdetector import GestureDetector
+from envisionhgdetector import GestureDetector, label_video_batch
+from envisionhgdetector.config_schema import Thresholds
 
 # Initialize detector with model selection
 detector = GestureDetector(
-    model_type="combined",       # "cnn" or "lightgbm" or "combined"
-    cnn_motion_threshold=0.5,    # Motion gate sensitivity
-    cnn_gesture_threshold=0.5,   # CNN gesture confidence
-    lgbm_threshold=0.5,          # LightGBM gesture probability
-    min_gap_s=0.1,               # Merge gaps smaller than this
-    min_length_s=0.1             # Minimum gesture duration
+    model_type="cnn_b",          # "cnn_b" or "lightgbm"
+    thresholds=Thresholds(       # optional, these are the default values
+        gesture_threshold=0.5,   # Gesture probability from which a frame counts as a gesture
+        min_gap_s=0.3,           # Merge gaps smaller than this
+        min_length_s=0.5         # Minimum gesture duration
+    )
 )
 
 # Process multiple videos
-detector.process_folder(
-    input_folder="path/to/videos",
-    output_folder="path/to/output"
-)
+detector.process_folder(input_folder, output_folder)
+
+# Optional: create videos with the labels and confidence graphs
+label_video_batch(input_folder, output_folder)
 ```
+
+This processes all `.mp4` files in the input folder. Give every video a different file name, also in subfolders, because the results are saved under that name.
+
+To combine both models, use `CombinedGestureDetector`, see the [package usage guide](envisionhgdetector/README.md#combined-detector).
 
 ### Real-time Webcam Detection
 ```python
@@ -82,16 +89,16 @@ from envisionhgdetector import RealtimeGestureDetector
 
 # Initialize real-time detector
 detector = RealtimeGestureDetector(
-    confidence_threshold=0.2,   # Applied during detection
+    confidence_threshold=0.2,  # Applied during detection
     min_gap_s=0.3,             # Applied post-hoc
     min_length_s=0.5           # Applied post-hoc
 )
 
 # Process webcam feed
 raw_results, segments = detector.process_webcam(
-    duration=None,              # Unlimited (press 'q' to quit)
-    save_video=True,           # Save annotated video
-    apply_post_processing=True  # Apply segment refinement
+    duration=None,                # Unlimited (press 'q' to quit)
+    save_video=True,              # Save annotated video
+    create_gesture_segments=True  # Create refined gesture segments
 )
 
 # Analyze previous sessions
@@ -99,71 +106,95 @@ detector.load_and_analyze_session("output_realtime/session_20240621_143022/")
 ```
 
 ### Advanced Processing
+
+Run this after the batch processing above:
 ```python
-from envisionhgdetector import utils
-import os
+from envisionhgdetector import PostProcessing
+
+post = PostProcessing(output_folder)
 
 # Step 1: Cut videos by detected segments
-segments = utils.cut_video_by_segments(output_folder)
+post.cut_by_segments_batch(videos_folder=input_folder)
 
-# Step 2: Set up analysis folders
-gesture_segments_folder = os.path.join(output_folder, "gesture_segments")
-retracked_folder = os.path.join(output_folder, "retracked")
-analysis_folder = os.path.join(output_folder, "analysis")
+# Step 2: Retrack gestures with world landmarks
+post.extract_pose_from_videos_batch()
 
-# Step 3: Retrack gestures with world landmarks
-tracking_results = detector.retrack_gestures(
-    input_folder=gesture_segments_folder,
-    output_folder=retracked_folder
-)
-
-# Step 4: Compute DTW distances and kinematic features
-analysis_results = detector.analyze_dtw_kinematics(
-    landmarks_folder=tracking_results["landmarks_folder"],
-    output_folder=analysis_folder
-)
-
-# Step 5: Create interactive dashboard
-detector.prepare_gesture_dashboard(
-    data_folder=analysis_folder
-)
-# Then run: python app.py (in output folder)
+# Step 3: Compute DTW distances and kinematic features
+distances, gesture_names, kinematic_features = post.compute_gesture_kinematics_dtw()
 ```
 
+### Interactive Dashboard
+
+The [dashboard](envisionhgdetector/dashboard/README.md) shows the results of the advanced processing in your browser. Nothing is uploaded. Download this repository, then open it in one of two ways:
+
+- **Directly:** double-click `envisionhgdetector/dashboard/dashboard.html`. On Windows, this opens it in your default browser.
+- **With a local server:** Chrome and Edge can then remember your folder for the next time. Run this in the repository folder, and open http://localhost:8000/dashboard.html:
+  ```bash
+  python -m http.server 8000 --bind 127.0.0.1 --directory envisionhgdetector/dashboard
+  ```
+
+Then choose your output folder.
 
 ## Features 
 
-### CNN (41, 61, 92)
+<details>
+<summary><b>CNN (41, 61, 92)</b></summary>
 
-We engineer 29 features using pose data from MediaPipe Holistic, including:
+There are 3 feature sets. The current model uses **World**, on windows of 25 frames (about 1 second):
+- Basic: 41 -> 29 + 6 visibility + 6 movement-distinguishing features
+- Extended: 61 -> 41 + 20 hand shape features
+- World: 92 -> World landmarks from MediaPipe: [x, y, z, visibility] of 23 points on the upper body
+
+Basic and Extended cannot be selected at the moment. Their 29 engineered features use pose data from MediaPipe Holistic, including:
 - Head rotations
 - Hand positions and movements
 - Body landmark distances
 - Normalized feature metrics
 
-Then we create 3 feature sets:
-- Basic: 41 -> 29 + 6 visiblity + 6 movement-distinguishing features
-- Extended: 61 -> 41 + 20 hand shape features
-- World: 92 -> World Landmarks data from Mediapipe: [x,y,z visibility]
+</details>
 
-### LightGBM (100 features):
+<details>
+<summary><b>LightGBM (100 features)</b></summary>
+
+Computed from the World landmarks, on windows of 5 frames:
 - Key joint positions (shoulders, elbows, wrists)
 - Velocities
 - Movement ranges and patterns
-- Index, Thumb, and Middle Finger Distances and Positions
+- Index, Thumb, and Pinky Finger Distances and Positions
 - Visibility Scores
 - Symmetry Features
 - Smoothness... and more
 
-> **[from patch-1]** Output. Folder and file names may not match the current `return_path` layout.
+</details>
 
 ## Output
 
-The detector generates comprehensive output in organized folder structures depending on the processing mode:
+The detector saves all results in the output folder, with one folder per video:
 
-### Batch Video Processing Output
+```text
+output_folder/
+  2026-12-20_15-30-00.log
+  videos/
+    video_name/
+      inference/
+        video_name_predictions.csv
+        video_name_segments.csv
+        video_name_features.npy
+        video_name_elan.eaf
+      postprocessing/
+        video_name_labeled.mp4
+        segments/
+          segment_name/
+  analysis/
+    dtw_distances.npy
+    kinematic_features.csv
+    gesture_visualization.csv
+```
 
-When processing videos with `GestureDetector.process_folder()`, the following files are generated for each video:
+<details>
+<summary><b>Batch Video Processing Output</b></summary>
+
+`GestureDetector.process_folder()` generates the following files for each video in `inference/`:
 
 1. **Prediction Data**
    - `video_name_predictions.csv` - Frame-by-frame predictions with confidence scores
@@ -171,128 +202,103 @@ When processing videos with `GestureDetector.process_folder()`, the following fi
    - `video_name_features.npy` - Extracted feature arrays for further analysis
 
 2. **Annotation Files**
-   - `video_name.eaf` - ELAN annotation file with time-aligned segments
+   - `video_name_elan.eaf` - ELAN annotation file with time-aligned segments
    - Useful for manual verification, research, and integration with ELAN software
 
+It also writes a log file per run, which lists the videos that worked and those that failed.
+
+`label_video_batch()` adds the visual output in `postprocessing/`:
+
 3. **Visual Output**
-   - `labeled_video_name.mp4` - Processed video with gesture annotations and confidence graphs
-   - Shows real-time detection results with temporal confidence visualization
+   - `video_name_labeled.mp4` - Processed video with gesture annotations and confidence graphs
+   - Useful for quick verification of detection quality
 
-### Advanced Analysis Pipeline Output
+</details>
 
-When using the complete analysis pipeline, additional structured outputs are created:
+<details>
+<summary><b>Advanced Analysis Pipeline Output</b></summary>
 
-4. **Gesture Segments** (`/gesture_segments/`)
-   - Individual video clips for each detected gesture
-   - Organized by source video with timing information
-   - Format: `video_segment_N_Gesture_start_end.mp4`
+The advanced processing creates additional outputs:
 
-5. **Retracked Data** (`/retracked/`)
-   - `tracked_videos/` - Videos with MediaPipe world landmark visualization
-   - `*_world_landmarks.npy` - 3D world coordinate arrays for each gesture
-   - `*_visibility.npy` - Landmark visibility scores
+4. **Gesture Segments** (`videos/video_name/postprocessing/segments/`)
+   - One folder for each detected gesture, with its video clip and features
+   - Format: `video_name_segment_N_Gesture_start_end.mp4`
 
-6. **Kinematic Analysis** (`/analysis/`)
-   - `dtw_distances.csv` - Dynamic Time Warping distance matrix between all gestures
+5. **Retracked Data** (in the same folder as the clip)
+   - `*_tracked.mp4` - Clip with the detected body landmarks drawn on it
+   - `*_world_landmarks.npy` and `*_image_landmarks.npy` - 3D world coordinates and image coordinates
+   - `*_world_visibility_scores.npy` and `*_image_visibility_scores.npy` - Landmark visibility scores
+
+6. **Kinematic Analysis** (`analysis/`)
+   - `dtw_distances.npy` - Dynamic Time Warping distance matrix between all gestures
    - `kinematic_features.csv` - Comprehensive kinematic metrics per gesture
      - Number of submovements, peak speeds, accelerations
      - Spatial features (McNeillian space usage, volume, height)
-     - Temporal features (duration, holds, gesture rate)
-   - `gesture_visualization.csv` - UMAP projection of DTW distances for dashboard
+     - Temporal features (duration, holds)
+   - `gesture_visualization.csv` - UMAP projection of DTW distances for the dashboard
 
-7. **Interactive Dashboard** (`/app.py`)
-   - Web application for exploring gesture similarity space
+7. **Interactive Dashboard**
+   - Explore the gesture similarity space, see [above](#interactive-dashboard)
    - Click gestures to view videos and kinematic features
    - Visualizes gesture relationships and feature distributions
 
-### Real-time Webcam Processing Output
+</details>
+
+<details>
+<summary><b>Real-time Webcam Processing Output</b></summary>
 
 When using `RealtimeGestureDetector.process_webcam()`, outputs are organized in timestamped session folders:
 
-**Session Structure** (`/output_realtime/session_YYYYMMDD_HHMMSS/`):
+**Session Structure** (`output_realtime/session_YYYYMMDD_HHMMSS/`):
 
 1. **Raw Detection Data**
    - `raw_frame_results.csv` - Frame-by-frame detection results during recording
-   - Contains gesture names, confidence scores, and timestamps
+   - Contains predictions, confidence scores, and timestamps
 
-2. **Processed Segments**
+2. **Processed Segments** (if gestures were found)
    - `gesture_segments.csv` - Refined segments after applying gap and length filters
-   - `gesture_segments.eaf` - ELAN annotation file for the session
+   - `gesture_segments.eaf` - ELAN annotation file for the session, if the video was saved
 
 3. **Session Recording**
    - `webcam_session.mp4` - Annotated video of the entire session
    - Shows real-time detection with overlay information
 
 4. **Session Metadata**
-   - `session_summary.json` - Complete session parameters and statistics
-   - Includes detection settings, processing results, and performance metrics
+   - `session_summary.csv` - Complete session parameters and statistics
+   - `session_summary_detailed.csv` - The same, with one row per gesture
 
-### File Format Details
+</details>
 
-**CSV Prediction Files** contain:
-- `time` - Timestamp in seconds
-- `has_motion` - Motion detection confidence
-- `Gesture_confidence` - Gesture classification confidence  
-- `Move_confidence` - Movement classification confidence
-- `label` - Final classification after thresholding
+<details>
+<summary><b>File Format Details</b></summary>
+
+**CSV Prediction Files** contain one row per video frame:
+- `frame_index`, `timestamp` - Position in the video, in frames and in seconds
+- `prediction` - Final label, after merging gaps and removing short gestures
+- `raw_prediction` - Label of the model, before that step
+- `confidence` - Probability of the label in `prediction`
+- `gesture_confidence`, `no_gesture_confidence` - Probability of each label
+- `prediction_available` - `False` if there is no result for this frame, ex: because no person was found. It then counts as NoGesture
 
 **Segment Files** contain:
 - `start_time`, `end_time` - Segment boundaries in seconds
-- `duration` - Segment length
-- `label` - Gesture classification
-- `labelid` - Unique segment identifier
+- `start_frame_idx`, `end_frame_idx` - Segment boundaries in frames
+- `duration` - Segment length in seconds
+- `prediction` - Gesture classification
+- `segment_idx` - Number of the segment in the video
 
 **Kinematic Features** include:
 - Spatial metrics: gesture space usage, volume, height
 - Temporal metrics: duration, holds, submovement counts
 - Dynamic metrics: peak speeds, accelerations, jerk values
-- Shape descriptors: DTW distances, movement patterns
 
 All outputs are designed for integration with research workflows, ELAN annotation software, and further analysis pipelines.
 
-The detector generates three types of output in your specified output folder:
-
-1. Automated Annotations (`/output/automated_annotations/`)
-   - CSV files with frame-by-frame predictions
-   - Contains confidence values and classifications for each frame
-   - Format: `video_name_confidence_timeseries.csv`
-
-2. ELAN Files (`/output/elan_files/`)
-   - ELAN-compatible annotation files (.eaf)
-   - Contains time-aligned gesture segments
-   - Useful for manual verification and research purposes
-   - Format: `video_name.eaf`
-
-3. Labeled Videos (`/output/labeled_videos/`)
-   - Processed videos with visual annotations
-   - Shows real-time gesture detection and confidence scores
-   - Useful for quick verification of detection quality
-   - Format: `labeled_video_name.mp4`
-
-4. Retracked Videos (`/output/retracked/`)
-   - rendered tracked videos and pose world landmarks
-
-5. Kinematic analysis (`output/analyis/`)
-   - DTW distance matrix (.csv) between all gesture comparisons
-   - Kinematic features (.csv) per gesture (e.g., number of submovements, max speed, max acceleration)
-   - Gesture visualization (.csv; UMAP of DTW distance matrix, for input for Dashboard)
-
-6. Dashboard (`/output/app.py`)
-   - This app visualizes the gesture similarity space and shows the kinematic features, the user can click on the videos and identify metrics
+</details>
 
 ## Technical Background
 
 The package builds on previous work in gesture detection, particularly focused on using MediaPipe Holistic for comprehensive feature extraction. The CNN model is designed to handle complex temporal patterns in the extracted features.
-
-> **[from patch-1]** Requirements.
-
-## Requirements
-- Python 3.10
-- tensorflow-cpu
-- mediapipe
-- opencv-python
-- numpy
-- pandas
 
 ## Citation
 
@@ -302,13 +308,11 @@ Pouw, W., Shaikh, S. A., Trujillo, J., Yung, B., Rueda-Toicen, A., de Melo, G., 
 ### Software
 If you use this package, please cite:
 
-> **[conflict: refactoring vs patch-1]** citation. Refactoring version first (2026, v3.04), patch-1 version second (2024, v3.02).
+Pouw, W., Shaikh, S., Trujillo, J., Yung, B., Rueda-Toicen, A., de Melo, G., Owoyele, B. (2026). EnvisionHGDetector: Co-speech Hand Gesture Detection Python Package (Version 3.04) [Computer software]. https://pypi.org/project/envisionhgdetector/
 
-Pouw, W., Shaikh, S., Trujillo, J., Yung, B.,   Rueda-Toicen, A., de Melo, G., Owoyele, B. (2026). EnvisionHGDetector: Co-speech Hand Gesture Detection Python Package (Version 3.04) [Computer software]. https://pypi.org/project/envisionhgdetector/
+<details>
+<summary><b>Datasets</b></summary>
 
-Pouw, W., Yung, B., Shaikh, S., Trujillo, J., Rueda-Toicen, A., de Melo, G., Owoyele, B. (2024). envisionhgdetector: Hand Gesture Detection Using a Convolutional Neural Network (Version 3.02) [Computer software]. https://pypi.org/project/envisionhgdetector/
-
-### Datasets
 - Lücking et al. (2010). The Bielefeld Speech and Gesture Alignment Corpus (SaGA). LREC 2010.
 - Gu et al. (2025). The ECOLANG Multimodal Corpus. Scientific Data.
 - Koutsombogera & Vogel (2017). The MULTISIMO Multimodal Corpus. ICMI.
@@ -316,12 +320,19 @@ Pouw, W., Yung, B., Shaikh, S., Trujillo, J., Rueda-Toicen, A., de Melo, G., Owo
 - Rohrer, P. (2022). TED M3D Labeling System. Dissertation.
 - Hensel, et al. (2025). A richly annotated dataset of co-speech hand gestures across diverse speaker contexts. Scientific Data.
 
-### Methods
+</details>
+
+<details>
+<summary><b>Methods</b></summary>
+
 - Lugaresi et al. (2019). MediaPipe: A Framework for Perception Pipelines. arXiv.
 - Trujillo et al. (2019). Markerless Analysis of Kinematic Features. Behavior Research Methods.
 - Pouw & Dixon (2020). Gesture Networks with DTW. Discourse Processes.
 
-### Additional Citations
+</details>
+
+<details>
+<summary><b>Additional Citations</b></summary>
 
 Adapted CNN Training and inference code:
 * Pouw, W. (2024). EnvisionBOX modules for social signal processing (Version 1.0.0) [Computer software]. https://github.com/WimPouw/envisionBOX_modulesWP
@@ -332,9 +343,7 @@ Original Noddingpigeon Training code:
 Some code we reused for creating ELAN files came from Cravotta et al., 2022:
 * Ienaga, N., Cravotta, A., Terayama, K., Scotney, B. W., Saito, H., & Busa, M. G. (2022). Semi-automation of gesture annotation by machine learning and human collaboration. Language Resources and Evaluation, 56(3), 673-700.
 
+</details>
+
 ## Contributing
-> **[conflict: refactoring vs patch-1]** contributing (contact email). Refactoring version first, patch-1 version second.
-
 Feel free to help improve this code. As this is primarily aimed at making automatic gesture detection easily accessible for research purposes, contributions focusing on usability and reliability are especially welcome (happy to collaborate, just reach out to w.pouw@tilburguniversity.edu).
-
-Feel free to help improve this code. As this is primarily aimed at making automatic gesture detection easily accessible for research purposes, contributions focusing on usability and reliability are especially welcome (happy to collaborate, just reach out to wim.pouw@donders.ru.nl).
