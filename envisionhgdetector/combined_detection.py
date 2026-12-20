@@ -6,28 +6,83 @@ from typing import Dict, Optional
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, postprocess_predictions, process_each_file, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, get_prediction, postprocess_predictions, process_each_file, return_path
+
+
+def combine_predictions(
+    cnn_results: pd.DataFrame,
+    lgbm_results: pd.DataFrame,
+    cnn_weight: float,
+    lgbm_weight: float,
+    gesture_threshold: float,
+) -> pd.DataFrame:
+    """Combine the predictions of both models for one video.
+
+    The combined gesture probability of a frame is the weighted mean of the two models. If only one
+    model has a result for the frame, its probability is used.
+
+    Args:
+        cnn_results, lgbm_results: Predictions of the same video, see utils.create_predictions
+
+    Returns:
+        The same columns as one model has, for the combined result, followed by the final label, the
+        label before post-processing and the gesture probability of each model, e.g. cnn_b_prediction
+    """
+    cnn_results, lgbm_results = cnn_results.reset_index(drop=True), lgbm_results.reset_index(drop=True)
+    if not cnn_results[PredictionColumns.FRAME_INDEX].equals(lgbm_results[PredictionColumns.FRAME_INDEX]):
+        raise ValueError("The predictions of the two models are not for the same frames.")
+
+    probability_sum = np.zeros(len(cnn_results))
+    weight_sum = np.zeros(len(cnn_results))
+    for results, weight in ((cnn_results, cnn_weight), (lgbm_results, lgbm_weight)):
+        probabilities = results[PredictionColumns.GESTURE_CONFIDENCE].to_numpy(dtype=float)
+        available = ~np.isnan(probabilities)
+        probability_sum[available] += weight * probabilities[available]
+        weight_sum[available] += weight
+    gesture = np.full(len(cnn_results), np.nan)  # NaN: no model has a result for this frame
+    np.divide(probability_sum, weight_sum, out=gesture, where=weight_sum > 0)
+
+    labels = np.array([get_prediction(probability, gesture_threshold) for probability in gesture], dtype=object)
+    combined = pd.DataFrame({
+        PredictionColumns.FRAME_INDEX: cnn_results[PredictionColumns.FRAME_INDEX],
+        PredictionColumns.TIMESTAMP: cnn_results[PredictionColumns.TIMESTAMP],
+        PredictionColumns.PREDICTION: labels,
+        PredictionColumns.CONFIDENCE: np.where(labels == Labels.GESTURE, gesture, 1 - gesture),
+        PredictionColumns.GESTURE_CONFIDENCE: gesture,
+        PredictionColumns.NO_GESTURE_CONFIDENCE: 1 - gesture,
+        PredictionColumns.PREDICTION_AVAILABLE: ~np.isnan(gesture),
+    })
+    for model_name, results in ((ModelNames.CNN_B, cnn_results), (ModelNames.LIGHTGBM, lgbm_results)):
+        for column in (PredictionColumns.PREDICTION, PredictionColumns.RAW_PREDICTION, PredictionColumns.GESTURE_CONFIDENCE):
+            combined[f"{model_name}_{column}"] = results[column]
+    return combined
+
 
 # TODO - create elan checks if model column exists and creates separate tiers for each model (CNN, LightGBM)
 # do we implement that?
 
 class CombinedGestureDetector:
-    """
-    A combined gesture detector that merges predictions from CNN and LightGBM models.
+    """Detects gestures with the weighted mean of the gesture probabilities of the CNN and LightGBM."""
 
-    """
     def __init__(self,
         cnn_weight: float = 0.5,
-        lgbm_weight: float = 0.5,      
+        lgbm_weight: float = 0.5,
         cnn_config_path: Optional[str | Path] = None,
         lightgbm_config_path: Optional[str | Path] = None,
         cnn_weights_path: Optional[str | Path] = None,
         lightgbm_weights_path: Optional[str | Path] = None,
-        cnn_thresholds: Optional[Thresholds] = None,
-        lightgbm_thresholds: Optional[Thresholds] = None
+        thresholds: Optional[Thresholds] = None
         ):
-        self.cnn_detector = GestureDetector(model_type=ModelNames.CNN_B, config_path=cnn_config_path, weights_path=cnn_weights_path, thresholds=cnn_thresholds)
-        self.lgbm_detector = GestureDetector(model_type=ModelNames.LIGHTGBM, config_path=lightgbm_config_path, weights_path=lightgbm_weights_path, thresholds=lightgbm_thresholds)
+        """
+        Args:
+            cnn_weight, lgbm_weight: How much each model counts. Only their ratio matters.
+            thresholds: Used for the combined result and for the separate results of both models
+        """
+        if cnn_weight < 0 or lgbm_weight < 0 or cnn_weight + lgbm_weight == 0:
+            raise ValueError("Model weights must be non-negative and not both zero.")
+        self.thresholds = Thresholds() if thresholds is None else thresholds
+        self.cnn_detector = GestureDetector(model_type=ModelNames.CNN_B, config_path=cnn_config_path, weights_path=cnn_weights_path, thresholds=self.thresholds)
+        self.lgbm_detector = GestureDetector(model_type=ModelNames.LIGHTGBM, config_path=lightgbm_config_path, weights_path=lightgbm_weights_path, thresholds=self.thresholds)
         self.cnn_weight = cnn_weight
         self.lgbm_weight = lgbm_weight
 
@@ -49,14 +104,7 @@ class CombinedGestureDetector:
         cnn_results, cnn_stats, _, cnn_features, cnn_timestamps = cnn_output
         lgbm_results, lgbm_stats, _, lgbm_features, lgbm_timestamps = lgbm_output
 
-        combined_results = self.combine_frame_predictions(
-            cnn_results=cnn_results,
-            lgbm_results=lgbm_results,
-            cnn_weight=self.cnn_weight,
-            lgbm_weight=self.lgbm_weight
-        )
-
-        combined_results = self._postprocess(combined_results)
+        combined_results = self._combine(cnn_results, lgbm_results)
         segments = create_segments(combined_results)
 
         stats = {
@@ -198,23 +246,14 @@ class CombinedGestureDetector:
             stride=stride,
         )
 
-        combined_results = self.combine_frame_predictions(
-            cnn_results,
-            lgbm_results,
-            cnn_weight=self.cnn_weight,
-            lgbm_weight=self.lgbm_weight,
-        )
-        return self._postprocess(combined_results)
+        return self._combine(cnn_results, lgbm_results)
 
-    def _postprocess(self, combined_results: pd.DataFrame) -> pd.DataFrame:
-        """Post-process the combined labels with the more conservative (higher) values of the two models."""
-        cnn_thresholds = self.cnn_detector.thresholds
-        lgbm_thresholds = self.lgbm_detector.thresholds
-        return postprocess_predictions(
-            combined_results,
-            min_gap_s=max(cnn_thresholds.min_gap_s, lgbm_thresholds.min_gap_s),
-            min_length_s=max(cnn_thresholds.min_length_s, lgbm_thresholds.min_length_s),
+    def _combine(self, cnn_results: pd.DataFrame, lgbm_results: pd.DataFrame) -> pd.DataFrame:
+        """Combine the predictions of both models and post-process the combined label."""
+        combined = combine_predictions(
+            cnn_results, lgbm_results, self.cnn_weight, self.lgbm_weight, self.thresholds.gesture_threshold
         )
+        return postprocess_predictions(combined, self.thresholds.min_gap_s, self.thresholds.min_length_s)
 
     def reset(self) -> None:
         """Reset state held by both underlying model detectors."""
@@ -222,110 +261,3 @@ class CombinedGestureDetector:
             self.cnn_detector.model.reset_buffer()
         if hasattr(self.lgbm_detector.model, "reset_buffer"):
             self.lgbm_detector.model.reset_buffer()
-
-    def combine_frame_predictions(
-        self,
-        cnn_results: pd.DataFrame,
-        lgbm_results: pd.DataFrame,
-        cnn_weight: float = 0.5,
-        lgbm_weight: float = 0.5,
-    ) -> pd.DataFrame:
-        """Merge CNN and LightGBM predictions by source video frame.
-
-        Both models must provide predictions for the same unique frame indices.
-        Rows are aligned by ``frame_index`` regardless of their input order.
-
-        The canonical output columns match ``utils.create_predictions``. Model-prefixed columns
-        are retained so callers can compare the individual predictions.
-        """
-        if cnn_weight < 0 or lgbm_weight < 0 or cnn_weight + lgbm_weight == 0:
-            raise ValueError("Model weights must be non-negative and not both zero.")
-
-        def prepare_results(results: pd.DataFrame, prefix: str) -> pd.DataFrame:
-            prepared = results.copy()
-
-            for column in (PredictionColumns.FRAME_INDEX, PredictionColumns.PREDICTION):
-                if column not in prepared.columns:
-                    raise ValueError(f"{prefix} results must contain '{column}' column.")
-                if prepared[column].isna().any():
-                    raise ValueError(f"{prefix} results contain missing '{column}' values.")
-            if prepared[PredictionColumns.FRAME_INDEX].duplicated().any():
-                raise ValueError(f"{prefix} results contain duplicate frame indices.")
-
-            renamed = {
-                column: f"{prefix}_{column}"
-                for column in prepared.columns
-                if column not in {PredictionColumns.FRAME_INDEX, PredictionColumns.TIMESTAMP}
-            }
-            return prepared.rename(columns=renamed)
-
-        cnn = prepare_results(cnn_results, ModelNames.CNN_B)
-        lgbm = prepare_results(lgbm_results, ModelNames.LIGHTGBM)
-        cnn_frames = pd.Index(cnn[PredictionColumns.FRAME_INDEX])
-        lgbm_frames = pd.Index(lgbm[PredictionColumns.FRAME_INDEX])
-        missing_cnn = lgbm_frames.difference(cnn_frames)
-        missing_lgbm = cnn_frames.difference(lgbm_frames)
-        if len(missing_cnn) or len(missing_lgbm):
-            raise ValueError(
-                "Model frame indices must match: "
-                f"CNN is missing {len(missing_cnn)} frames; "
-                f"LightGBM is missing {len(missing_lgbm)} frames."
-            )
-        merged = pd.merge(cnn, lgbm, on=PredictionColumns.FRAME_INDEX, how="inner", validate="one_to_one", suffixes=("", f"_{ModelNames.LIGHTGBM}"))
-
-        if PredictionColumns.TIMESTAMP not in merged.columns:
-            merged[PredictionColumns.TIMESTAMP] = np.nan
-        if f"{PredictionColumns.TIMESTAMP}_{ModelNames.LIGHTGBM}" in merged.columns:
-            merged[PredictionColumns.TIMESTAMP] = merged[PredictionColumns.TIMESTAMP].fillna(merged[f"{PredictionColumns.TIMESTAMP}_{ModelNames.LIGHTGBM}"])
-
-        def get_probability(prefix: str, *names: str) -> pd.Series:
-            for name in names:
-                column = f"{prefix}_{name}"
-                if column in merged.columns:
-                    return pd.to_numeric(merged[column], errors="coerce")
-            return pd.Series(np.nan, index=merged.index, dtype=float)
-
-        cnn_no_gesture = get_probability(
-            ModelNames.CNN_B, PredictionColumns.NO_GESTURE_CONFIDENCE
-        )
-        cnn_gesture = get_probability(ModelNames.CNN_B, PredictionColumns.GESTURE_CONFIDENCE)
-        lgbm_no_gesture = get_probability(
-            ModelNames.LIGHTGBM, PredictionColumns.NO_GESTURE_CONFIDENCE
-        )
-        lgbm_gesture = get_probability(
-            ModelNames.LIGHTGBM, PredictionColumns.GESTURE_CONFIDENCE
-        )
-
-        cnn_available = cnn_gesture.notna() | cnn_no_gesture.notna()
-        lgbm_available = lgbm_gesture.notna() | lgbm_no_gesture.notna()
-        cnn_no_gesture = cnn_no_gesture.fillna(0.0)
-        cnn_gesture = cnn_gesture.fillna(0.0)
-        lgbm_no_gesture = lgbm_no_gesture.fillna(0.0)
-        lgbm_gesture = lgbm_gesture.fillna(0.0)
-
-        combined_no_gesture = cnn_weight * cnn_no_gesture + lgbm_weight * lgbm_no_gesture
-        combined_gesture = cnn_weight * cnn_gesture + lgbm_weight * lgbm_gesture
-
-        active_weight = cnn_weight * cnn_available.astype(float) + lgbm_weight * lgbm_available.astype(float)
-        active_weight = active_weight.replace(0.0, np.nan)
-        probability_total = combined_no_gesture + combined_gesture
-        probability_total = probability_total.replace(0.0, np.nan)
-
-        merged[PredictionColumns.NO_GESTURE_CONFIDENCE] = combined_no_gesture / active_weight
-        merged[PredictionColumns.GESTURE_CONFIDENCE] = combined_gesture / active_weight
-        merged['COMBINED_CONFIDENCE'] = probability_total / active_weight
-
-        probabilities = merged[[
-            PredictionColumns.NO_GESTURE_CONFIDENCE,
-            PredictionColumns.GESTURE_CONFIDENCE,
-        ]].fillna(0.0)
-        labels = np.array([Labels.NOGESTURE, Labels.GESTURE]) # array so we can index into it with argmax
-        # Current fusion policy: select the highest combined probability.
-        # TODO: evaluate a calibrated combined threshold or model-agreement rule.
-        merged[PredictionColumns.PREDICTION] = labels[probabilities.to_numpy().argmax(axis=1)]
-        merged[PredictionColumns.CONFIDENCE] = probabilities.max(axis=1)
-
-        if PredictionColumns.TIMESTAMP not in merged.columns:
-            merged[PredictionColumns.TIMESTAMP] = np.nan
-
-        return merged.sort_values(PredictionColumns.FRAME_INDEX).reset_index(drop=True)

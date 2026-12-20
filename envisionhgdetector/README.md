@@ -210,11 +210,13 @@ The combined detector is available as a Python class. The current `use_cli.py` b
 
 ```python
 from envisionhgdetector import CombinedGestureDetector
+from envisionhgdetector.config_schema import Thresholds
 
 
 detector = CombinedGestureDetector(
     cnn_weight=0.5,   # how much each model counts
     lgbm_weight=0.5,
+    thresholds=Thresholds(gesture_threshold=0.5),  # optional, used for everything
 )
 
 result = detector.process_video(
@@ -230,13 +232,13 @@ The combined detector:
 
 - Runs CNN and LightGBM predictions.
 - Aligns model results by `frame_index`.
-- Fuses the gesture and no-gesture confidences with a weighted mean. The label is the one with the highest result.
-- Creates combined segments. If the two models have different values for `min_gap_s` or `min_length_s`, the higher one is used.
-- Saves prediction and segment CSV files. The predictions also contain the columns of each model, ex: `cnn_b_prediction`.
+- Calculates the weighted mean of the two gesture probabilities. From `gesture_threshold`, a frame counts as a gesture. If only one model has a result for a frame, that result is used.
+- Joins short gaps, removes short gestures, and creates the combined segments.
+- Saves prediction and segment CSV files. `gesture_confidence` is the mean. The results of each model are saved too, ex: `cnn_b_gesture_confidence`, `cnn_b_prediction` and `cnn_b_raw_prediction`.
 - Saves model features when available.
 - Creates an ELAN annotation.
 
-Use `process_folder` for all videos in a folder, without its subfolders. Your own configs, weights and thresholds can be given per model, ex: `cnn_config_path` and `lightgbm_thresholds`.
+Use `process_folder` for all videos in a folder, without its subfolders. Your own configs and model files can be given per model, ex: `cnn_config_path` and `cnn_weights_path`. The thresholds are the same for both models and the combined result.
 
 For pre-extracted world landmarks:
 
@@ -388,7 +390,7 @@ Prediction tables have one row per video frame, with these columns:
 | `confidence` | Probability of the label in `prediction` |
 | `gesture_confidence` | Probability of a gesture |
 | `no_gesture_confidence` | Probability of no gesture |
-| `prediction_available` | `False` if there is no result for this frame, ex: because no person was found. Not in the table of the combined detector |
+| `prediction_available` | `False` if there is no result for this frame, ex: because no person was found |
 
 Labels are defined in `state.py` as:
 
