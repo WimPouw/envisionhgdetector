@@ -1,0 +1,117 @@
+"""Training both models for a moment on mock data, and loading the result in inference."""
+
+import json
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from envision_training.cnn_trainer import CNNTrainer, make_train_generator
+from envision_training.evaluation import evaluate_windows
+from envision_training.lgbm_trainer import LGBMTrainer
+from envision_training.trainer import train_cv, train_final, train_holdout
+from generate_mock_data import generate_mock_dataset
+
+from envisionhgdetector import GestureDetector
+from envisionhgdetector.config_schema import CNNConfig, LGBMConfig
+from envisionhgdetector.default_config import DEFAULT_CONFIGS, PRE_BUILT_MODELS_DIR
+
+WEIGHTS = {"cnn_b": "best_cnn_b.h5", "lightgbm": "best_lightgbm.json"}
+
+
+@pytest.fixture(scope="module")
+def mock_file(tmp_path_factory):
+    path = tmp_path_factory.mktemp("data") / "mock.npz"
+    generate_mock_dataset(path)
+    return path
+
+
+@pytest.fixture(params=[(CNNTrainer, CNNConfig), (LGBMTrainer, LGBMConfig)], ids=["cnn_b", "lightgbm"])
+def setup(request, mock_file):
+    """A trainer class, and the shipped config with very short training."""
+    trainer_class, config_class = request.param
+    config = config_class.from_yaml(PRE_BUILT_MODELS_DIR / DEFAULT_CONFIGS[trainer_class.model_name])
+    config.data = replace(config.data, npz_path=str(mock_file))
+    config.validation = replace(config.validation, n_folds=2)
+    if config_class is CNNConfig:
+        config.training = replace(config.training, epochs=1, steps_per_epoch=2)
+    else:
+        config.model = replace(config.model, n_estimators=3)
+    return trainer_class, config
+
+
+def load_detector(name, folder):
+    return GestureDetector(name, config_path=folder / DEFAULT_CONFIGS[name], weights_path=folder / WEIGHTS[name])
+
+
+def test_final_model_works_in_inference(setup, tmp_path, landmarks):
+    trainer_class, config = setup
+    train_final(trainer_class, config, tmp_path, use_wandb=False)
+    detector = load_detector(trainer_class.model_name, tmp_path)
+    table = detector.predict_labels_from_landmarks(landmarks, fps=25)
+    assert table.gesture_confidence.iloc[-1] > 0
+
+
+def test_same_seed_gives_the_same_model(setup, tmp_path, landmarks):
+    trainer_class, config = setup
+    tables = []
+    for name in ("first", "second"):
+        train_final(trainer_class, config, tmp_path / name, use_wandb=False)
+        detector = load_detector(trainer_class.model_name, tmp_path / name)
+        tables.append(detector.predict_labels_from_landmarks(landmarks, fps=25))
+    assert tables[0].equals(tables[1])
+
+
+def test_inference_gives_the_probabilities_of_training(setup, tmp_path, landmarks):
+    trainer_class, config = setup
+    trainer = trainer_class(config)
+    trainer.fit({"NoGesture": [landmarks], "Gesture": [landmarks + 1]}, {"NoGesture": ["a"], "Gesture": ["a"]}, None, 0, print)
+    trainer.save(tmp_path)
+    config.to_yaml(tmp_path / DEFAULT_CONFIGS[trainer.model_name])
+
+    window = landmarks[:config.features.window_length]  # one window, so one probability
+    _, expected = trainer.predict({"Gesture": [window]})
+    table = load_detector(trainer.model_name, tmp_path).predict_labels_from_landmarks(window, fps=25)
+    assert table.gesture_confidence.iloc[-1] == pytest.approx(expected[0], rel=1e-5)
+
+
+def test_cross_validation(setup, tmp_path):
+    trainer_class, config = setup
+    summary = train_cv(trainer_class, config, tmp_path, use_wandb=False)
+    folds = [json.loads((tmp_path / f"fold_{i}" / "results.json").read_text()) for i in (1, 2)]
+    assert summary["mean_roc_auc"] == pytest.approx(np.mean([fold["roc_auc"] for fold in folds]))
+
+
+def test_holdout(setup, tmp_path):
+    trainer_class, config = setup
+    results = train_holdout(trainer_class, config, tmp_path, test_ratio=0.3, inner_val_ratio=0.3, use_wandb=False)
+    assert 0 <= results["balanced_accuracy"] <= 1
+    assert (tmp_path / WEIGHTS[trainer_class.model_name]).exists()
+
+
+def test_windows_must_fit_in_the_clips(setup, tmp_path):
+    trainer_class, config = setup
+    config.data = replace(config.data, min_video_length=3)
+    with pytest.raises(ValueError, match="min_video_length"):
+        train_final(trainer_class, config, tmp_path, use_wandb=False)
+
+
+def test_batches_use_every_corpus_and_label_equally():
+    def clip(value):
+        return np.full((30, 92), value)
+
+    videos = {"NoGesture": [clip(1)] * 50 + [clip(2)], "Gesture": [clip(3), clip(4), clip(5)]}
+    corpora = {"NoGesture": ["big"] * 50 + ["small"], "Gesture": ["big", "small", "one label"]}
+    windows, is_gesture = next(make_train_generator(videos, corpora, batch_size=4000, window_length=25, seed=0))
+    assert windows.shape == (4000, 25, 92)
+    values = windows[:, 0, 0]
+    np.testing.assert_array_equal(is_gesture[:, 0], values >= 3)
+    for value in (1, 2, 3, 4):
+        assert np.mean(values == value) == pytest.approx(0.25, abs=0.03)
+    assert not (values == 5).any()
+
+
+def test_threshold_and_roc_auc():
+    metrics = evaluate_windows(np.array([False, False, True, True]), np.array([0.1, 0.6, 0.6, 0.9]), threshold=0.6)
+    assert metrics["Gesture_accuracy"] == 1  # a probability at the threshold counts as Gesture
+    assert metrics["NoGesture_accuracy"] == 0.5
+    assert metrics["roc_auc"] == 0.875

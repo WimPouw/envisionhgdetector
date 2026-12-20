@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
+from sklearn.metrics import roc_auc_score
+
+from envisionhgdetector.state import Labels
 
 
 def balanced_accuracy(
@@ -107,4 +110,17 @@ def compute_fold_metrics(
 
     metrics.update(confusion_rates(y_true, y_pred, labels))
 
+    return metrics
+
+
+def evaluate_windows(is_gesture: np.ndarray, probabilities: np.ndarray, threshold: float) -> Dict[str, Any]:
+    """Compute all metrics from the gesture probability of every window.
+
+    roc_auc does not depend on the threshold: it is the chance that a random Gesture window has a
+    higher probability than a random NoGesture window.
+    """
+    metrics = compute_fold_metrics(
+        is_gesture.astype(int), (probabilities >= threshold).astype(int), (Labels.NOGESTURE, Labels.GESTURE)
+    )
+    metrics["roc_auc"] = float(roc_auc_score(is_gesture, probabilities))
     return metrics

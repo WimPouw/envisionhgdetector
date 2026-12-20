@@ -3,6 +3,7 @@
 data:
   npz_path: data\world_landmarks_v1.npz
   class_labels: [NoGesture, Gesture]
+  min_video_length: 25
 
 features:
   set: engineered
@@ -32,6 +33,7 @@ training:
 
 validation:
   n_folds: 3
+  eval_threshold: 0.5
 
 provenance:
   python_version: 3.10.21 | packaged by conda-forge | (main, Aug 21 2026, 22:42:31) [GCC 14.4.0]

@@ -110,6 +110,7 @@ class DataConfig:
 
     npz_path: str
     class_labels: Tuple[str, ...]
+    min_video_length: int  # shorter clips are left out; in frames, after skipping frames for target_fps
 
 
 @dataclass
@@ -129,9 +130,14 @@ class FeaturesConfig:
 
 @dataclass
 class ValidationConfig:
-    """Cross-validation settings. Folds never share a speaker."""
+    """Settings of cross-validation and holdout. No speaker is in both training and validation."""
 
     n_folds: int
+    eval_threshold: float  # gesture probability from which a window counts as Gesture in the metrics
+
+    def __post_init__(self):
+        if not 0 <= self.eval_threshold <= 1:
+            raise ValueError(f"eval_threshold must be between 0 and 1, got {self.eval_threshold!r}.")
 
 
 # ============================================================================
@@ -161,6 +167,7 @@ class CNNModelConfig:
 class CNNTrainingConfig:
     """Training settings of the CNN. The optimizer is always Adam."""
 
+    val_stride: int  # step between validation windows; training windows start at random frames
     learning_rate: float
     clipnorm: float
     batch_size: int

@@ -2,25 +2,19 @@
 
 from __future__ import annotations
 
-import os
 import platform
 import sys
 from typing import Any, Dict
 
 
 def set_seeds(seed: int) -> None:
-    """Set all random seeds for reproducibility."""
-    import numpy as np
+    """Set all random seeds (Python, NumPy and TensorFlow), so that the same training gives the same model.
 
-    np.random.seed(seed)
-    os.environ["PYTHONHASHSEED"] = str(seed)
+    tf.random.set_seed is not enough: the start weights of the CNN would still be random.
+    """
+    import tensorflow as tf
 
-    try:
-        import tensorflow as tf
-
-        tf.random.set_seed(seed)
-    except ImportError:
-        pass
+    tf.keras.utils.set_random_seed(seed)
 
 
 def get_environment_info() -> Dict[str, Any]:
