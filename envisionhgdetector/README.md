@@ -19,18 +19,18 @@ pip install envisionhgdetector
 From the repository root, create a Conda environment with Python 3.10 and install the local package in editable mode:
 
 ```bash
-conda create -n envision-dev python=3.10 pip
-conda activate envision-dev
+conda create -n envisionhg-dev python=3.10
+conda activate envisionhg-dev
 pip install -e .
 ```
 
-The editable install uses `setup.py` and `requirements.txt` for dependencies. Edits to the Python source are then available in the environment without reinstalling the package.
+The editable install uses `setup.py` and `requirements.txt` for dependencies. Edits to the Python source are then available in the environment without reinstalling the package. The [development guide](../DEVELOPMENT.md) also covers GPUs, Macs with an Apple chip, and the tests.
 
 The package uses CPU TensorFlow and depends on MediaPipe, OpenCV, LightGBM, NumPy, and pandas.
 
 ## Quick Import Test
 
-```powershell
+```bash
 python -c "import envisionhgdetector; print('import ok')"
 ```
 
@@ -38,23 +38,21 @@ If this fails with a missing package such as `tensorflow` or `mediapipe`, activa
 
 ## Command-Line Interface
 
-The CLI entry point is:
+The commands below work in every terminal, also in PowerShell. To see all options:
 
-```powershell
-envisionhgdetector.use_cli --help
+```bash
+python -m envisionhgdetector.use_cli --help
 ```
 
-### Realtime webcam detector
+The command line uses lower thresholds than the Python API: 0.2 for the gesture probability, 0.2 seconds for gaps and 0.3 seconds for the minimum length. Change them with `--confidence-threshold`, `--min-gap` and `--min-length`. All three must be between 0 and 1.
+
+<details>
+<summary><b>Realtime webcam detector</b></summary>
 
 Run the LightGBM realtime detector with the default camera:
 
-```powershell
-envisionhgdetector.use_cli `
-  --detector realtime `
-  --confidence-threshold 0.2 `
-  --min-gap 0.2 `
-  --min-length 0.3 `
-  --camera-index 0
+```bash
+python -m envisionhgdetector.use_cli --detector realtime --confidence-threshold 0.2 --min-gap 0.2 --min-length 0.3 --camera-index 0
 ```
 
 Useful realtime options:
@@ -62,7 +60,7 @@ Useful realtime options:
 - `--duration 30` limits the session to 30 seconds.
 - `--no-display` disables the OpenCV preview window.
 - `--no-save-video` avoids saving the annotated webcam video.
-- `--no-post-processing` skips segment refinement.
+- `--no-create-gesture-segments` skips the gesture segments and their files.
 - Press `Q` in the preview window to stop an unlimited session.
 
 Realtime output is saved under:
@@ -71,69 +69,64 @@ Realtime output is saved under:
 output_realtime/session_YYYYMMDD_HHMMSS/
 ```
 
-Typical files include:
+The files are listed under [Output Files](#output-files).
 
-- `raw_frame_results.csv`
-- `gesture_segments.csv`
-- `gesture_segments.eaf` when an annotated video is saved
-- `webcam_session.mp4` when video saving is enabled
-- session summary CSV files
+</details>
 
-### Installation test
+<details>
+<summary><b>Installation test</b></summary>
 
 The test initializes the realtime detector without opening the webcam:
 
-```powershell
-python envisionhgdetector.use_cli --test
+```bash
+python -m envisionhgdetector.use_cli --test
 ```
 
-### Analyze a saved realtime session
+</details>
+
+<details>
+<summary><b>Analyze a saved realtime session</b></summary>
 
 Analyze the newest session:
 
-```powershell
-python envisionhgdetector.use_cli --analyze-session
+```bash
+python -m envisionhgdetector.use_cli --analyze-session
 ```
 
 Analyze a specific session:
 
-```powershell
-python envisionhgdetector.use_cli `
-  --analyze-session output_realtime\session_20260923_120000
+```bash
+python -m envisionhgdetector.use_cli --analyze-session output_realtime/session_20260923_120000
 ```
 
-### Default video detector
+</details>
+
+<details>
+<summary><b>Default video detector</b></summary>
 
 The `default` detector processes a video file using the selected model.
 
-CNN-B is the currently supported CNN option:
+CNN-B video processing:
 
-```powershell
-python envisionhgdetector.use_cli `
-  --detector default `
-  --model cnn_b `
-  --video path\to\input.mp4 `
-  --output-folder output_cnn_b
+```bash
+python -m envisionhgdetector.use_cli --detector default --model cnn_b --video path/to/input.mp4 --output-folder output_cnn_b
 ```
 
 LightGBM video processing:
 
-```powershell
-python envisionhgdetector.use_cli `
-  --detector default `
-  --model lightgbm `
-  --video path\to\input.mp4 `
-  --output-folder output_lightgbm
+```bash
+python -m envisionhgdetector.use_cli --detector default --model lightgbm --video path/to/input.mp4 --output-folder output_lightgbm
 ```
 
 Common options:
 
-- `--stride 2` samples every second frame where supported.
 - `--elan-only` writes the ELAN output without saving the other prediction artifacts.
-- `--config path\to\config.yaml` supplies a custom model configuration.
-- `--weights path\to\weights.h5` or `.pkl` supplies custom model weights.
+- `--config path/to/config.yaml` supplies a custom model configuration.
+- `--weights path/to/weights.h5` (CNN-B) or `.json`/`.pkl` (LightGBM) supplies custom model weights.
 
-Default video output normally includes predictions, segments, features, a labeled video, and an ELAN file.
+The output includes predictions, segments, features and an ELAN file. To create a labeled video, use [`label_video`](#labeled-videos).
+
+</details>
 
 ## Saved video results and postprocessing
 
@@ -170,8 +163,12 @@ data_folder/
 ```
 
 Files appear as their respective operations run. Combined inference also saves
-model-specific segments and features inside `inference/`. Existing outputs are
-not moved automatically into this layout.
+model-specific segments and features inside `inference/`. Every folder run also
+writes a log file in `data_folder/`, which lists the videos that failed. Outputs of
+older versions are not moved automatically into this layout.
+
+The results are saved under the file name of the video, so give every video a
+different name, also in subfolders.
 
 Cut full videos into segments, retrack the clips, then compare them:
 
@@ -179,15 +176,17 @@ Cut full videos into segments, retrack the clips, then compare them:
 from pathlib import Path
 from envisionhgdetector import PostProcessing
 
-data_folder = Path("path/to/data_folder")
+videos_folder = Path("path/to/videos")
+data_folder = Path("path/to/data_folder")  # the output folder of the detector
+
 post = PostProcessing(data_folder)
-post.cut_by_segments_batch(video_scope="full")
+post.cut_by_segments_batch(videos_folder, video_scope="full")
 post.extract_pose_from_videos_batch(video_scope="segments")
 distances, names, features = post.compute_gesture_kinematics_dtw()
 ```
 
 Without `videos_folder`, cutting uses labeled full videos already saved in the
-results root?s `videos/` folder. Segment discovery selects source clips and excludes their retracked
+results root's `videos/` folder, so create them first with `label_video_batch`. Segment discovery selects source clips and excludes their retracked
 videos. DTW checks that every clip has world landmarks and a valid video frame
 rate before computing features or distances; each clip's frame rate is used for
 its kinematics.
@@ -196,6 +195,14 @@ DTW saves the binary matrix `dtw_distances.npy` and the table `kinematic_feature
 `return_path` determines this location from the output root and `DIRS.ANALYSIS`;
 no separate analysis directory is passed. The returned gesture names give the
 row and column order of the distance matrix.
+
+Both analysis CSVs use a single identifier column, `video_id`:
+`kinematic_features.csv` contains `video_id` plus feature columns, and
+`gesture_visualization.csv` contains `video_id,x,y`. Results of older versions, with
+`gesture_id` / `gesture` columns or a `dtw_distances.csv`, must be made again. The order of
+the matrix matches the rows of the feature CSV.
+
+To explore the results, open the [dashboard](dashboard/README.md) and choose `data_folder`.
 
 ## Combined Detector
 
@@ -206,15 +213,13 @@ from envisionhgdetector import CombinedGestureDetector
 
 
 detector = CombinedGestureDetector(
-    cnn_config_path=None,
-    lightgbm_config_path=None,
-    cnn_weights_path=None,
-    lightgbm_weights_path=None,
+    cnn_weight=0.5,   # how much each model counts
+    lgbm_weight=0.5,
 )
 
 result = detector.process_video(
-    video_path=r"path\to\input.mp4",
-    output_folder=r"output_combined",
+    video_path="path/to/input.mp4",
+    output_folder="output_combined",
     stride=1,
 )
 
@@ -225,29 +230,33 @@ The combined detector:
 
 - Runs CNN and LightGBM predictions.
 - Aligns model results by `frame_index`.
-- Fuses gesture, movement, and no-gesture confidences.
-- Creates combined segments.
-- Saves prediction and segment CSV files.
+- Fuses the gesture and no-gesture confidences with a weighted mean. The label is the one with the highest result.
+- Creates combined segments. If the two models have different values for `min_gap_s` or `min_length_s`, the higher one is used.
+- Saves prediction and segment CSV files. The predictions also contain the columns of each model, ex: `cnn_b_prediction`.
 - Saves model features when available.
-- Creates a labeled video and ELAN annotation.
+- Creates an ELAN annotation.
+
+Use `process_folder` for all videos in a folder, without its subfolders. Your own configs, weights and thresholds can be given per model, ex: `cnn_config_path` and `lightgbm_thresholds`.
 
 For pre-extracted world landmarks:
 
 ```python
 import numpy as np
 from envisionhgdetector import CombinedGestureDetector
+from envisionhgdetector.features.landmarks import to_landmark_frames
 
 
 detector = CombinedGestureDetector()
-landmarks = np.load(r"path\to\landmarks.npz")
+data = np.load("path/to/landmarks.npz")
+landmarks = to_landmark_frames(data["world_body_landmarks"])  # (frames, 33, 4) -> (frames, 92)
 
 combined = detector.predict_labels_from_landmarks(
     landmarks_per_frame=landmarks,
-    fps=25.0,
+    fps=25.0,  # frame rate of the video
     stride=1,
 )
 
-combined.to_csv(r"output_combined\landmark_predictions.csv", index=False)
+combined.to_csv("landmark_predictions.csv", index=False)
 ```
 
 The landmark array is expected to have shape:
@@ -255,6 +264,8 @@ The landmark array is expected to have shape:
 ```text
 (number_of_frames, 92)
 ```
+
+These are x, y, z and visibility of the first 23 MediaPipe pose world landmarks. `GestureDetector` has the same function.
 
 ## Direct Python API
 
@@ -266,12 +277,44 @@ from envisionhgdetector import GestureDetector
 
 detector = GestureDetector(model_type="cnn_b")
 predictions, stats, segments, features, timestamps = detector.predict_video(
-    r"path\to\input.mp4",
+    "path/to/input.mp4",
     stride=1,
 )
 ```
 
-Use `model_type="lightgbm"` for LightGBM. The current `cnn` configuration is reserved for a future implementation and may raise `NotImplementedError`.
+Use `model_type="lightgbm"` for LightGBM. `predict_video` does not save anything. Use `process_video` to save the results of one video, and `process_folder` for all videos in a folder and its subfolders. A failed video does not stop the others.
+
+Your own thresholds and model files are optional:
+
+```python
+from envisionhgdetector import GestureDetector
+from envisionhgdetector.config_schema import Thresholds
+
+
+detector = GestureDetector(
+    model_type="cnn_b",
+    config_path=None,   # None: use the model in the package
+    weights_path=None,
+    thresholds=Thresholds(gesture_threshold=0.5, min_gap_s=0.3, min_length_s=0.5),
+)
+```
+
+These are the default thresholds. Gestures with a gap of at most `min_gap_s` seconds are joined, and gestures shorter than `min_length_s` seconds are removed.
+
+### Labeled videos
+
+Videos with the labels and a confidence graph are made from saved results, so run the detector first:
+
+```python
+from envisionhgdetector import label_video
+
+
+label_video(video_path="input/example.mp4", output_folder="output/lightgbm")
+```
+
+All file-based inference, rendering, and postprocessing calls receive the dataset output root, not `videos/` or a per-video directory. `label_video_batch` does the same for all videos in a folder, without its subfolders. For results of the combined detector, `label_video_combined` (in `envisionhgdetector.rendering`) also shows the labels of each model, and saves `example_comparison.mp4`.
+
+The older `video_output_folder` / `videos_output_folder` keyword names are replaced by `output_folder`. Realtime session output remains separate from this layout.
 
 ### Realtime API
 
@@ -290,81 +333,69 @@ raw_results, segments = detector.process_webcam(
     camera_index=0,
     show_display=True,
     save_video=True,
-    apply_post_processing=True,
+    create_gesture_segments=True,
 )
 ```
 
 ## Advanced Processing
 
-After `GestureDetector.process_video()` or `process_folder()` has saved predictions and a labeled video, you can cut detected gestures into clips, retrack their world landmarks, and calculate kinematic features and DTW distances:
+After `GestureDetector.process_video()` or `process_folder()` has saved its results, you can cut detected gestures into clips, retrack their world landmarks, and calculate kinematic features and DTW distances. The complete process for a folder of videos:
 
 ```python
-from pathlib import Path
+from envisionhgdetector import GestureDetector, PostProcessing
 
-from envisionhgdetector import GestureDetector, utils
+input_folder = "path/to/videos"
+output_folder = "path/to/output"
 
-output_folder = Path("output_detection")
 detector = GestureDetector(model_type="cnn_b")
+detector.process_folder(input_folder, output_folder)
 
-clips = utils.cut_video_by_segments(str(output_folder))
-tracking = detector.retrack_gestures(
-    input_folder=str(output_folder / "gesture_segments"),
-    output_folder=str(output_folder / "retracked"),
-)
-analysis = detector.analyze_dtw_kinematics(
-    landmarks_folder=tracking["landmarks_folder"],
-    output_folder=str(output_folder / "analysis"),
-)
+post = PostProcessing(output_folder)
+post.cut_by_segments_batch(videos_folder=input_folder)
+post.extract_pose_from_videos_batch()
+distances, names, features = post.compute_gesture_kinematics_dtw()
 ```
 
-The `clips` dictionary maps source videos to generated clip paths. `tracking` and `analysis` contain paths to their generated files, or an `error` key if a step fails.
+`distances` is the DTW matrix, `names` the gesture of each row and column, and `features` the kinematic features per gesture. Use `cut_by_segments` and `extract_pose_from_video` for a single video or clip.
 
 ## Output Files
 
-`GestureDetector.process_video()` writes files directly to its `output_folder`. With a video named `example.mp4`, it produces:
+`GestureDetector.process_video()` writes its files to `videos/<video name>/inference/` in the `output_folder`. With a video named `example.mp4`, it produces:
 
 | File | Contents |
 | --- | --- |
-| `example.mp4_predictions.csv` | Frame predictions, timestamps, and confidence values |
-| `example.mp4_segments.csv` | Detected gesture intervals |
-| `example.mp4_features.npy` | Extracted features, when available |
-| `labeled_example.mp4` | Video with prediction overlays |
-| `example.mp4.eaf` | ELAN annotation |
+| `example_predictions.csv` | Frame predictions, timestamps, and confidence values |
+| `example_segments.csv` | Detected gesture intervals |
+| `example_features.npy` | Extracted features, when available |
+| `example_elan.eaf` | ELAN annotation |
 
-With `elan_only=True`, the detector writes the `.eaf` file without the prediction, segment, feature, or labeled video files. The combined detector uses the same main filenames and may also write separate `*_cnn_features.npy` and `*_lightgbm_features.npy` files.
+With `elan_only=True`, the detector writes the `.eaf` file without the prediction, segment and feature files. The combined detector uses the same main filenames. It writes the features per model (`example_cnn_features.npy`, `example_lightgbm_features.npy`), and also the segments of each model (`example_cnn_b_segments.csv`, `example_lightgbm_segments.csv`).
 
-The advanced processing steps create `gesture_segments/` with gesture clips and feature arrays, `retracked/` with tracked videos and `*_world_landmarks.npy` and `*_visibility.npy` arrays, and `analysis/` with `dtw_distances.npy`, `kinematic_features.csv`, and `gesture_visualization.csv`.
+`label_video` adds `example_labeled.mp4` in `postprocessing/`. The advanced processing steps create a folder per gesture in `postprocessing/segments/`, and `analysis/` with `dtw_distances.npy`, `kinematic_features.csv`, and `gesture_visualization.csv`. See the [folder layout](#saved-video-results-and-postprocessing).
 
-`RealtimeGestureDetector.process_webcam()` writes a timestamped `output_realtime/session_YYYYMMDD_HHMMSS/` directory. It contains `raw_frame_results.csv` and `session_summary.csv`; when segments are found, it also contains `gesture_segments.csv` and `session_summary_detailed.csv`. Saving video produces `webcam_session.mp4`, and an ELAN file is created when saved video and segments are available.
+`RealtimeGestureDetector.process_webcam()` writes a timestamped `output_realtime/session_YYYYMMDD_HHMMSS/` directory. It contains `raw_frame_results.csv` and `session_summary.csv`; when segments are found, it also contains `gesture_segments.csv` and `session_summary_detailed.csv`. Saving video produces `webcam_session.mp4`, and an ELAN file (`gesture_segments.eaf`) is created when saved video and segments are available.
 
 ## Shared Output Conventions
 
-Internal prediction DataFrames use:
+Prediction tables have one row per video frame, with these columns:
 
-- `frame_index`
-- `prediction`
-- `confidence`
-- `motion_confidence`
-- `gesture_confidence`
-- `no_gesture_confidence`
-- `move_confidence`
-- `timestamp`
+| Column | Meaning |
+| --- | --- |
+| `frame_index` | Position of the frame in the video |
+| `timestamp` | The same in seconds |
+| `prediction` | Final label, after joining gaps and removing short gestures |
+| `raw_prediction` | Label of the model, before that step |
+| `confidence` | Probability of the label in `prediction` |
+| `gesture_confidence` | Probability of a gesture |
+| `no_gesture_confidence` | Probability of no gesture |
+| `prediction_available` | `False` if there is no result for this frame, ex: because no person was found. Not in the table of the combined detector |
 
 Labels are defined in `state.py` as:
 
 - `Gesture`
 - `NoGesture`
-- `Move`
 
-Segment processing supports explicit Move behavior through `MoveMode`:
-
-```python
-from envisionhgdetector.state import MoveMode
-
-mode = MoveMode.SEPARATE       # Keep Move as a separate label
-mode = MoveMode.AS_GESTURE     # Treat Move as Gesture
-mode = MoveMode.IGNORE         # Treat Move as NoGesture
-```
+Frames without a result count as `NoGesture`, with empty confidence values. Movements that are not gestures also count as `NoGesture`. The separate `Move` label and `MoveMode` of older versions no longer exist.
 
 ## Troubleshooting
 
@@ -374,7 +405,15 @@ Activate the environment used by the project, then rerun the import test. The pa
 
 ### Missing model files
 
-When no custom paths are provided, `DefaultConfig` looks for model files under the package's configured model directories. Use `--config` and `--weights` when testing with local model artifacts.
+When no custom paths are provided, the detector uses the model files in `pre_built_models/` in the package. Use `--config` and `--weights`, or `config_path` and `weights_path` in Python, when testing with local model artifacts. Always use the config that belongs to the weights.
+
+### Warning about the LightGBM model
+
+The shipped LightGBM model is in an older file format, so loading it gives a warning. You can still use it, but its predictions may be less accurate.
+
+### A video fails
+
+`process_folder` continues with the other videos, and lists the failed ones at the end and in the log file. A video fails if it cannot be read, or if it is too short: the CNN needs 25 frames (about 1 second), LightGBM needs 5. A video without a person does not fail, but has no gestures.
 
 ### No webcam
 
@@ -383,34 +422,4 @@ Use `--camera-index 1` or another available device index. For automated or headl
 <!-- ## Current Limitations
 
 - The CLI combined-detector branch is not implemented; use the Python API shown above.
-- The `cnn` model configuration is not currently enabled by `DefaultConfig`; use `cnn_b` or `lightgbm`.
 - Full runtime testing requires the project's machine-learning and video dependencies. -->
-
-All file-based inference, rendering, and postprocessing calls receive the dataset
-output root, not `videos/` or a per-video directory. For example:
-
-```python
-from envisionhgdetector import label_video
-label_video(video_path="input/example.mp4", output_folder="output/lightgbm")
-```
-
-`label_video_batch` and `label_video_combined` also use `output_folder` for this
-root. The older `video_output_folder` / `videos_output_folder` keyword names are
-replaced. Existing output files are not moved. Realtime session output remains
-separate from this layout.
-
-The dashboard reads `dtw_distances.npy` (float64 from the analysis pipeline).
-Feature and visualization tables remain CSV. Existing CSV distance matrices can
-be converted without running DTW again:
-
-```powershell
-python tools/convert_dtw_to_npy.py output/lightgbm
-```
-
-The converter retains the CSV and refuses to overwrite an existing NPY file.
-
-Both analysis CSVs use a single identifier column, `video_id`:
-`kinematic_features.csv` contains `video_id` plus feature columns, and
-`gesture_visualization.csv` contains `video_id,x,y`. Regenerate analysis to
-replace the older `gesture_id` / `gesture` schema. Matrix row/column order still
-matches the feature CSV row order.
