@@ -1,0 +1,130 @@
+# Training
+
+Scripts to train the gesture models of `envisionhgdetector`. They are not part of the published package, but use its code, so a model gets the same features in training and in inference.
+
+Run all commands from the repository folder.
+
+## Setup
+
+Create the [development environment](../DEVELOPMENT.md#setup), then install W&B, which logs the training runs:
+
+```bash
+pip install -r training/requirements.txt
+wandb login
+```
+
+Without a W&B account, add `--no-wandb` to the training commands. Only sweeps need W&B.
+
+### Quick test
+
+```bash
+python training/quick_test.py
+```
+
+This trains both models for a moment on random data and loads the results, to see if everything works. It needs no dataset and no W&B account.
+
+## Data
+
+The models are trained on one `.npz` file with the landmarks of all clips. It is not in git. By default, training uses `data/world_landmarks_v1.npz`. To use another file, add `--npz-path` to the training command.
+
+To make a new one from the files of single clips:
+
+```bash
+python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
+```
+
+`INPUT_FOLDER` has the folders `Gesture` and `NoGesture`, with one `.npz` file per clip. Each file needs:
+
+- `world_body_landmarks`: the MediaPipe pose world landmarks, with shape (frames, 33, 4)
+- `video_name`, `corpus`, `speaker`, `clip_id`, `category`, `subtype`, `fps`, `frame_width`, `frame_height`
+
+Good to know:
+
+- Use a new version number when the clips change. An existing file is never overwritten.
+- Use only the training part of `corpus_creation_pipeline`. Its test part is for the final evaluation.
+- Movements that are not gestures ("Move") must already be in `NoGesture`.
+- A new corpus must be added to `CORPORA` in [data.py](envision_training/data.py). First check if one person can have several speaker names in it, see `get_person`.
+- Only open `.npz` files from people you trust: loading them can run hidden code.
+
+## Train a model
+
+```bash
+python training/train.py --model cnn_b --mode cv
+```
+
+`--model` is `cnn_b` or `lightgbm`. `--mode` is one of:
+
+| Mode | What it does | Use it to |
+|---|---|---|
+| `cv` | Cross-validation: trains once per fold, and validates on people who are not in the training part | compare settings |
+| `sweep` | Runs `cv` many times with different settings, chosen by W&B | find better settings |
+| `holdout` | Trains on part of the people and tests on the others. A third group decides when to stop early | estimate how well the model does on new people |
+| `final` | Trains on all clips, without validation | make the model for inference |
+
+Other options:
+
+| Option | Meaning |
+|---|---|
+| `--config` | Config file. Default: `training/configs/<model>.yaml` |
+| `--npz-path` | Training dataset. Default: `npz_path` in the config file |
+| `--output-dir` | Where to save the results. Default: a new folder in `output/` |
+| `--quick` | Very short training, to test if everything works |
+| `--no-wandb` | Do not log to W&B |
+| `--project` | W&B project. Default: `envisionhg-cnn` or `envisionhg-lgbm` |
+| `--sweep-count` | Number of sweep runs. Default: 50 |
+
+## From sweep to released model
+
+1. **Search for settings.** The sweep optimises the balanced accuracy, averaged over the folds. The values to try are in the `sweep` section of the config.
+   ```bash
+   python training/train.py --model cnn_b --mode sweep
+   ```
+2. **Save the settings of the best run.** The three names are in the address of the sweep page: `https://wandb.ai/ENTITY/PROJECT/sweeps/SWEEP_ID`.
+   ```bash
+   python training/get_best_config.py --model cnn_b --sweep ENTITY/PROJECT/SWEEP_ID --output output/best_cnn_b.yaml
+   ```
+3. **Test these settings on other people.**
+   ```bash
+   python training/train.py --model cnn_b --mode holdout --config output/best_cnn_b.yaml
+   ```
+4. **Train on all clips.** There is no early stopping here: the model trains for all `epochs` (CNN) or `n_estimators` (LightGBM). If the runs in step 3 stopped much sooner, lower that value in the config first. `results.json` has `epochs_trained` or `n_trees`. Both include the last epochs or rounds without improvement, and LightGBM makes two trees per round, so divide `n_trees` by 2.
+   ```bash
+   python training/train.py --model cnn_b --mode final --config output/best_cnn_b.yaml --output-dir output/final_cnn_b
+   ```
+5. **Try the model on a video.** Always use the weights together with the config file from the same folder.
+   ```python
+   from envisionhgdetector import GestureDetector
+
+   detector = GestureDetector(
+       "cnn_b",
+       config_path="output/final_cnn_b/best_cnn_b_config.yaml",
+       weights_path="output/final_cnn_b/best_cnn_b.h5",
+   )
+   detector.process_video("video.mp4", "output/test")
+   ```
+6. **Ship it with the package.** Copy both files to `envisionhgdetector/pre_built_models/`. For LightGBM, also change `best_lightgbm.pkl` to `best_lightgbm.json` in `DEFAULT_WEIGHTS` in [default_config.py](../envisionhgdetector/default_config.py), because the model now shipped still has the old file format.
+
+## Results
+
+| File | Content |
+|---|---|
+| `best_cnn_b.h5` or `best_lightgbm.json` | The model |
+| `best_cnn_b_config.yaml` or `best_lgbm_config.yaml` | Its settings. `provenance` has the versions it was trained with |
+| `results.json` | The metrics. After `final`, only facts about the training |
+| `training_history.csv` (CNN) | The loss per epoch |
+| `feature_importance.csv` (LightGBM) | How much each feature contributes |
+
+With `cv`, every fold has its own folder, and the `results.json` above them has the mean and standard deviation over the folds.
+
+The metrics count windows, not clips or gestures:
+
+- `balanced_accuracy`: the mean of the accuracy on Gesture and on NoGesture windows. A window counts as Gesture from a probability of `eval_threshold`.
+- `roc_auc`: how well the probabilities separate the two classes, without a threshold.
+
+## How people are split
+
+A person is never in both the training and the validation or test part. Some corpora have one person under several names, for example `V9` in SAGA and `V9K2` in SAGAplus. `get_person` in [data.py](envision_training/data.py) has these rules.
+
+All clips of ZHUBO show the same person, so they are only used for training.
+
+Scores are not comparable with those of the old `envisionhg-training` repository, which split by speaker name.

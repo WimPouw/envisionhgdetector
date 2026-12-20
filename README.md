@@ -32,6 +32,11 @@ Currently, the detector can identify:
 
 For installation, CLI commands, and Python examples, see the [package usage guide](envisionhgdetector/README.md).
 
+## Training and development
+
+- To train the models on your own data, see the [training guide](training/README.md).
+- To change the code or add a model, see the [development guide](DEVELOPMENT.md).
+
 > **[from patch-1]** Installation and Quick Start. Written for the old API (e.g. `cnn_motion_threshold`, `utils.cut_video_by_segments`, `python app.py` dashboard); check against the current code.
 
 ## Installation
