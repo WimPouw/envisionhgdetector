@@ -1,147 +1,150 @@
-"""Shared data loading, speaker folds, and sequence utilities.
-
-Extracted from the duplicated code in R2_Hypersearch*.py and R2_Best*.py.
-This is the single implementation — no more copy-paste across scripts.
-"""
+"""Loading the training clips, and splitting them so that no person is in both training and validation."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
+from envisionhgdetector.config_schema import DataConfig
+from envisionhgdetector.features.landmarks import to_landmark_frames
+from envisionhgdetector.features.windowing import get_frame_step
+
+# The corpora whose speaker names are known, see get_person
+CORPORA = ("Ecolang", "GESRES", "Multisimo", "SAGA", "SAGAplus", "TedM3D", "ZHUBO")
+# All clips of these corpora show one person. They are always used for training, never for validation or testing
+ONE_PERSON_CORPORA = ("ZHUBO",)
+
+
+class Person(NamedTuple):
+    """Someone in the training data. Splits keep all clips of a person together."""
+
+    corpus: str  # a person in both SAGA and SAGAplus has SAGA
+    name: str
+
+
 def normalize_path(path_str: str) -> Path:
     """Normalize a path string to a Path object, handling Windows paths on Linux.
-    handles both / and \ separators, and resolves to an absolute path."""
+    Handles both / and \\ separators, and resolves to an absolute path."""
     return Path(PureWindowsPath(path_str).as_posix()).resolve()
 
 
-def load_structured_dataset(config_data: dict) -> Dict[str, Any]:
-    """Load v3 structured dataset with metadata.
+def load_structured_dataset(config: DataConfig, target_fps: Optional[float]) -> Dict[str, Any]:
+    """Load the training clips, with the frames and values a model gets at inference.
+
+    Every clip keeps the 23 upper-body landmarks (92 values per frame). Frames are skipped as at
+    inference, see get_frame_step, so a window covers the same time in both. NaN becomes 0.
 
     Args:
-        config_data: Dictionary containing the configuration data for the dataset.
+        config: The data section of the config file. class_labels must be exactly the labels in the file.
+        target_fps: features.target_fps of the config file
 
     Returns:
-        Dictionary with keys like 'Gesture_landmarks', 'Gesture_metadata', etc.
+        '<label>_landmarks' and '<label>_metadata' for every label: one array of shape (n_frames, 92)
+        and one dict per clip. The metadata is not changed, so fps is still that of the original clip.
     """
-    npz_path = config_data.npz_path
-    if npz_path is None:
-        raise ValueError("npz_path is required in config_data")
-
-    labels = config_data.class_labels
-    num_features = config_data.num_features
-    num_landmarks = config_data.num_landmarks
-
-    npz_path = normalize_path(npz_path)
+    npz_path = normalize_path(config.npz_path)
     print(f"Resolved path: {npz_path}")
     if not npz_path.exists():
         raise FileNotFoundError(f"Dataset not found: {npz_path}")
 
-    data = np.load(npz_path, allow_pickle=True)
-
-    result: Dict[str, Any] = {}
-    for key in data.files:
-        result[key] = data[key]
-        if key.endswith("_metadata"):
-            result[key] = list(data[key])
-        elif key == "feature_names":
-            result[key] = list(data[key])
-
-    for label in labels:
-        landmark_key = f"{label}_landmarks"
-        print(f"Processing landmarks for key: {landmark_key}")
-        if landmark_key not in result:
-            continue
-
-        landmarks = result[landmark_key]
-        # TODO temporarily convert nan to 0. more robust handling required
-        for idx, video in enumerate(landmarks):
-            video = video[:, :num_landmarks, :]  # (n_frames, 23, 4) - trim to 23 landmarks
-            video = video.reshape(-1, num_features)  # (n_frames, 92) - reshape to 92 features
-            video = np.nan_to_num(video, nan=0.0, posinf=0.0, neginf=0.0)  # Replace NaN/Inf with 0
-            landmarks[idx] = video
-
-    return result
+    dataset: Dict[str, Any] = {}
+    with np.load(npz_path, allow_pickle=True) as data:  # can run hidden code: only open files you trust
+        labels_in_file = sorted(key.removesuffix("_landmarks") for key in data.files if key.endswith("_landmarks"))
+        if labels_in_file != sorted(config.class_labels):
+            raise ValueError(
+                f"The labels in {npz_path} are {labels_in_file}, but class_labels in the config "
+                f"are {sorted(config.class_labels)}."
+            )
+        for label in config.class_labels:
+            metadata = list(data[f"{label}_metadata"])
+            videos = []
+            for index, (landmarks, meta) in enumerate(zip(data[f"{label}_landmarks"], metadata, strict=True)):
+                if target_fps is not None:
+                    if "fps" not in meta:
+                        raise ValueError(f"{label} clip {index} has no fps, which is needed for target_fps {target_fps}.")
+                    landmarks = landmarks[::get_frame_step(meta["fps"], target_fps)]
+                # TODO NaN becomes 0 here, but inference leaves out frames without a person
+                videos.append(np.nan_to_num(to_landmark_frames(landmarks), nan=0.0, posinf=0.0, neginf=0.0))
+            dataset[f"{label}_landmarks"] = videos
+            dataset[f"{label}_metadata"] = metadata
+    return dataset
 
 
-def normalize_speaker_id(meta: Dict[str, Any]) -> str:
-    """Create a consistent speaker identifier from metadata.
+def get_person(meta: Dict[str, Any]) -> Person:
+    """Return the person in a clip. The corpora sometimes have one person under several speaker names.
 
-    Combines corpus + speaker to ensure uniqueness across corpora.
+    To use a new corpus, check if its speaker names do this too, add a rule here if so, and add it to CORPORA.
     """
-    corpus = meta.get("corpus", "unknown")
-    speaker = meta.get("speaker", meta.get("speaker_id", "unknown"))
-    return f"{corpus}_{speaker}"
+    corpus, speaker = meta["corpus"], meta["speaker"]
+    if corpus not in CORPORA:
+        raise ValueError(f"Unknown corpus {corpus!r}, expected one of {CORPORA}. See get_person for adding one.")
+    if corpus in ONE_PERSON_CORPORA:
+        return Person(corpus, "all")
+    if corpus == "SAGAplus":  # films the people of SAGA from another angle: V9K2 is V9 in SAGA
+        return Person("SAGA", speaker.removesuffix("K2"))
+    if corpus == "GESRES":  # one video is split into two views
+        return Person(corpus, speaker.removesuffix("_front").removesuffix("_side"))
+    # TODO check if a Multisimo moderator, e.g. M001 in S02_M001 and S03_M001, is the same person in all sessions.
+    # For now they count as different people
+    return Person(corpus, speaker)
 
 
 def get_speaker_video_map(
     dataset: Dict[str, Any],
     labels: Tuple[str, ...],
-    min_length: int = 25,
-) -> Dict[str, Dict[str, List[int]]]:
-    """Build speaker → label → video indices mapping.
+    min_length: int,
+) -> Dict[Person, Dict[str, List[int]]]:
+    """Build person → label → video indices mapping.
 
     Args:
-        dataset: Loaded NPZ dataset.
+        dataset: Output of load_structured_dataset().
         labels: Class labels to include.
         min_length: Minimum video length (frames) to include.
 
     Returns:
-        Nested dict: speaker_id → label → [video_indices].
+        Nested dict: person → label → [video_indices].
     """
-    speaker_map: Dict[str, Dict[str, List[int]]] = defaultdict(
+    speaker_map: Dict[Person, Dict[str, List[int]]] = defaultdict(
         lambda: defaultdict(list)
     )
 
     for label in labels:
-        landmarks_key = f"{label}_landmarks"
-        metadata_key = f"{label}_metadata"
-
-        if landmarks_key not in dataset:
-            continue
-
-        landmarks = dataset[landmarks_key]
-        metadata = dataset[metadata_key]
-
-        for idx, meta in enumerate(metadata):
-            video = landmarks[idx]
+        for idx, (video, meta) in enumerate(zip(dataset[f"{label}_landmarks"], dataset[f"{label}_metadata"])):
             if len(video) < min_length:
                 continue
 
-            speaker_id = normalize_speaker_id(meta)
-            speaker_map[speaker_id][label].append(idx)
+            speaker_map[get_person(meta)][label].append(idx)
 
     return dict(speaker_map)
 
 
 def create_speaker_folds(
-    speaker_map: Dict[str, Dict[str, List[int]]],
-    n_folds: int = 3,
-    seed: int = 42,
-) -> List[List[str]]:
+    speaker_map: Dict[Person, Dict[str, List[int]]],
+    n_folds: int,
+) -> List[Tuple[List[Person], List[Person]]]:
     """Create speaker-independent folds for cross-validation.
 
-    Groups speakers so that no speaker appears in both train and val.
-    Attempts to balance the number of videos across folds.
+    Every person is in the validation part of one fold, except those of ONE_PERSON_CORPORA, who are
+    in the training part of every fold. Attempts to balance the number of videos across folds.
 
     Args:
         speaker_map: Output of get_speaker_video_map().
         n_folds: Number of CV folds.
-        seed: Random seed for reproducibility.
 
     Returns:
-        List of folds, where each fold is a list of speaker IDs.
+        (train_speakers, val_speakers) for every fold.
     """
-    rng = np.random.default_rng(seed)
-
     # Count total videos per speaker
     speaker_counts = {
         speaker: sum(len(indices) for indices in labels.values())
         for speaker, labels in speaker_map.items()
+        if speaker.corpus not in ONE_PERSON_CORPORA
     }
+    if len(speaker_counts) < n_folds:
+        raise ValueError(f"{n_folds} folds need at least {n_folds} people for validation, found {len(speaker_counts)}.")
 
     # Sort by count (descending) for greedy balancing
     sorted_speakers = sorted(
@@ -149,146 +152,129 @@ def create_speaker_folds(
     )
 
     # Greedy assignment: put each speaker in the fold with fewest videos
-    folds: List[List[str]] = [[] for _ in range(n_folds)]
+    val_folds: List[List[Person]] = [[] for _ in range(n_folds)]
     fold_sizes = [0] * n_folds
 
     for speaker in sorted_speakers:
         smallest_fold = int(np.argmin(fold_sizes))
-        folds[smallest_fold].append(speaker)
+        val_folds[smallest_fold].append(speaker)
         fold_sizes[smallest_fold] += speaker_counts[speaker]
 
-    # Shuffle within each fold for randomness
-    for fold in folds:
-        rng.shuffle(fold)
-
-    return folds
+    return [([speaker for speaker in speaker_map if speaker not in val], val) for val in val_folds]
 
 
 def extract_videos_for_speakers(
     dataset: Dict[str, Any],
-    speaker_ids: List[str],
+    speakers: Iterable[Person],
     labels: Tuple[str, ...],
-    min_length: int = 25,
-    num_features: int = 92,
-    n_landmarks: int = 23,
+    min_length: int,
 ) -> Tuple[Dict[str, List[np.ndarray]], Dict[str, List[str]]]:
     """Extract video data for a specific set of speakers.
 
     Args:
-        dataset: Loaded NPZ dataset.
-        speaker_ids: Speaker IDs to include.
+        dataset: Output of load_structured_dataset().
+        speakers: People to include.
         labels: Class labels to include.
-        min_length: Minimum video length.
+        min_length: Minimum video length (frames) to include.
 
     Returns:
         Tuple of (videos_dict, corpus_info_dict).
     """
-    speaker_set = set(speaker_ids)
-    videos: Dict[str, List[np.ndarray]] = {label: [] for label in labels}
-    corpus_info: Dict[str, List[str]] = {label: [] for label in labels}
-
+    speaker_map = get_speaker_video_map(dataset, labels, min_length)
+    speakers = set(speakers) & set(speaker_map)  # someone may have only clips that are too short
+    videos: Dict[str, List[np.ndarray]] = {}
+    corpus_info: Dict[str, List[str]] = {}
     for label in labels:
-        landmarks_key = f"{label}_landmarks"
-        metadata_key = f"{label}_metadata"
-
-        if landmarks_key not in dataset:
-            continue
-
-        landmarks = dataset[landmarks_key]
-        metadata = dataset[metadata_key]
-
-        for idx, meta in enumerate(metadata):
-            video = landmarks[idx]
-            # video = video[:, :n_landmarks, :]  # (n_frames, 23, 4) - trim to 23 landmarks
-            # video = video.reshape(-1, num_features)  # (n_frames, 92) - reshape to 92 features
-
-            if len(video) < min_length:
-                continue
-
-            speaker_id = normalize_speaker_id(meta)
-            if speaker_id in speaker_set:
-                videos[label].append(video)
-                corpus_info[label].append(meta["corpus"])
-
+        # in the order of the dataset, not of the speakers
+        indices = sorted(idx for speaker in speakers for idx in speaker_map[speaker][label])
+        videos[label] = [dataset[f"{label}_landmarks"][idx] for idx in indices]
+        corpus_info[label] = [dataset[f"{label}_metadata"][idx]["corpus"] for idx in indices]
     return videos, corpus_info
 
 
 def extract_all_videos(
     dataset: Dict[str, Any],
     labels: Tuple[str, ...],
-    min_length: int = 25,
+    min_length: int,
 ) -> Tuple[Dict[str, List[np.ndarray]], Dict[str, List[str]]]:
     """Extract ALL videos from dataset (no speaker split).
 
     Used for final model training on all data.
     """
-    videos: Dict[str, List[np.ndarray]] = {label: [] for label in labels}
-    corpus_info: Dict[str, List[str]] = {label: [] for label in labels}
+    return extract_videos_for_speakers(dataset, get_speaker_video_map(dataset, labels, min_length), labels, min_length)
 
-    for label in labels:
-        landmarks_key = f"{label}_landmarks"
-        metadata_key = f"{label}_metadata"
 
-        if landmarks_key not in dataset:
-            continue
+def greedy_split_speakers(
+    speaker_label_files: Dict[Person, Dict[str, list]],
+    train_ratio: float,
+) -> Tuple[Dict[Person, Dict[str, list]], Dict[Person, Dict[str, list]]]:
+    """Split the speakers of one corpus into training and test, with about train_ratio of the videos of every label.
 
-        landmarks = dataset[landmarks_key]
-        metadata = dataset[metadata_key]
+    Copied from train_test_split/split_pipeline.py in corpus_creation_pipeline, which made the
+    training and test set. The result is always the same for the same videos.
+    """
+    label_totals: Dict[str, int] = defaultdict(int)
+    for label_files in speaker_label_files.values():
+        for label, files in label_files.items():
+            label_totals[label] += len(files)
+    label_targets = {label: total * train_ratio for label, total in label_totals.items()}
 
-        for idx, meta in enumerate(metadata):
-            video = landmarks[idx]
-            if len(video) < min_length:
-                continue
+    # Speakers with the most videos first
+    ordered = sorted(
+        speaker_label_files.items(),
+        key=lambda item: sum(len(files) for files in item[1].values()),
+        reverse=True,
+    )
 
-            videos[label].append(video)
-            corpus_info[label].append(meta["corpus"])
+    train_counts: Dict[str, int] = defaultdict(int)
+    train, test = {}, {}
+    for speaker, label_files in ordered:
+        def deviation(to_train: bool) -> float:
+            """Distance from the targets if this speaker goes to training, or not."""
+            return sum(
+                abs(train_counts[label] + (len(files) if to_train else 0) - label_targets[label])
+                for label, files in label_files.items()
+            )
 
-    return videos, corpus_info
+        if deviation(to_train=True) <= deviation(to_train=False):
+            train[speaker] = label_files
+            for label, files in label_files.items():
+                train_counts[label] += len(files)
+        else:
+            test[speaker] = label_files
+
+    return train, test
 
 
 def create_holdout_split(
-    speaker_map: Dict[str, Dict[str, List[int]]],
-    test_ratio: float = 0.3,
-    seed: int = 42,
-) -> Tuple[List[str], List[str]]:
-    """Split speakers into train/test sets (speaker-independent).
+    speaker_map: Dict[Person, Dict[str, List[int]]],
+    test_ratio: float,
+) -> Tuple[List[Person], List[Person]]:
+    """Split speakers into train/test sets (speaker-independent), separately for every corpus.
 
-    Uses greedy balancing to ensure the test set has approximately
-    test_ratio of the total videos. No speaker appears in both sets.
+    People of ONE_PERSON_CORPORA are always in the train set. A corpus with few people can have
+    none in the test set.
 
     Args:
         speaker_map: Output of get_speaker_video_map().
         test_ratio: Fraction of videos to reserve for testing.
-        seed: Random seed for reproducibility.
 
     Returns:
         Tuple of (train_speakers, test_speakers).
     """
-    rng = np.random.default_rng(seed)
+    by_corpus: Dict[str, Dict[Person, Dict[str, List[int]]]] = defaultdict(dict)
+    for speaker, label_indices in speaker_map.items():
+        by_corpus[speaker.corpus][speaker] = label_indices
 
-    speaker_counts = {
-        speaker: sum(len(indices) for indices in labels.values())
-        for speaker, labels in speaker_map.items()
-    }
-
-    total_videos = sum(speaker_counts.values())
-    target_test_videos = int(total_videos * test_ratio)
-
-    # Sort by count descending for greedy assignment
-    sorted_speakers = sorted(
-        speaker_counts.keys(), key=lambda s: speaker_counts[s], reverse=True
-    )
-    rng.shuffle(sorted_speakers)  # Break ties randomly
-
-    test_speakers: List[str] = []
-    test_videos = 0
-
-    for speaker in sorted_speakers:
-        if test_videos < target_test_videos:
-            test_speakers.append(speaker)
-            test_videos += speaker_counts[speaker]
-
-    train_speakers = [s for s in sorted_speakers if s not in set(test_speakers)]
+    train_speakers: List[Person] = []
+    test_speakers: List[Person] = []
+    for corpus, corpus_map in by_corpus.items():
+        train_ratio = 1.0 if corpus in ONE_PERSON_CORPORA else 1 - test_ratio
+        train, test = greedy_split_speakers(corpus_map, train_ratio)
+        train_speakers.extend(train)
+        test_speakers.extend(test)
+    if not test_speakers:
+        raise ValueError(f"No test set: there are too few people per corpus for test_ratio {test_ratio}.")
 
     return train_speakers, test_speakers
 

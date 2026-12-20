@@ -1,97 +1,81 @@
 """Generate mock NPZ training data for pipeline testing.
 
-Creates a small dataset with the same structure as the real
-landmarks_world_92_structured_v3.npz but with random data.
+Creates a small dataset with the same structure as the output of build_dataset.py, but with random data.
 
 Usage:
-    python generate_mock_data.py
+    python training/generate_mock_data.py output/mock_data.npz
 """
 
+import argparse
 from pathlib import Path
 
 import numpy as np
 
+from envisionhgdetector.features.landmarks import (
+    LEFT_WRIST_INDEX,
+    POSE_LANDMARKS,
+    RIGHT_WRIST_INDEX,
+    WORLD_FEATURE_NAMES,
+)
+from envisionhgdetector.state import Labels
 
-def generate_mock_dataset(output_path: Path) -> None:
-    """Generate mock structured dataset matching real NPZ format.
+# Frame rate of the clips and the speaker names per corpus. One corpus is fast, so a model with a
+# target_fps skips frames in it. SAGA and SAGAplus show the same people, and ZHUBO only one
+CORPORA = {
+    "SAGA": (25, "V{}"),
+    "SAGAplus": (25, "V{}K2"),
+    "Multisimo": (30, "S{}"),
+    "Ecolang": (50, "ad{}"),
+    "ZHUBO": (25, "1_{}"),
+}
+
+
+def generate_mock_dataset(output_path: Path, n_videos: int = 40) -> None:
+    """Generate a mock dataset with n_videos clips per label.
 
     Structure per label:
-        {label}_landmarks: object array of shape (n_videos,)
-            Each element is a float32 array of shape (n_frames, 92)
-        {label}_metadata: object array of shape (n_videos,)
-            Each element is a dict with 'corpus', 'speaker', 'video_id'
+        {label}_landmarks: object array with one float32 array of shape (n_frames, 33, 4) per clip
+        {label}_metadata: object array with one dict per clip
     """
     rng = np.random.default_rng(42)
-
-    labels = ["NoGesture", "Gesture", "Move"]
-    corpora = ["SAGA", "MULTISIMO", "ECOLANG", "ZHUBO"]
-    num_features = 92
-
-    # Mimic real distribution (smaller scale)
-    label_video_counts = {
-        "NoGesture": 40,
-        "Gesture": 40,
-        "Move": 10,
-    }
-
     data = {}
 
-    for label, n_videos in label_video_counts.items():
-        landmarks_list = []
-        metadata_list = []
+    for label in (Labels.NOGESTURE, Labels.GESTURE):
+        landmarks = np.empty(n_videos, dtype=object)
+        metadata = np.empty(n_videos, dtype=object)
 
         for i in range(n_videos):
-            # Random video length between 30 and 200 frames
-            n_frames = rng.integers(30, 200)
+            n_frames = int(rng.integers(30, 200))
+            clip = rng.standard_normal((n_frames, len(POSE_LANDMARKS), 4)).astype(np.float32)
+            if label == Labels.GESTURE:
+                # Move the wrists, so the models have something to learn
+                wave = 0.5 * np.sin(np.linspace(0, 4 * np.pi, n_frames))
+                clip[:, [LEFT_WRIST_INDEX, RIGHT_WRIST_INDEX], :3] += wave.reshape(-1, 1, 1)
+            clip[:, :, 3] = rng.uniform(0.7, 1.0, clip.shape[:2])  # visibility
+            if i % 7 == 0:
+                clip[:3] = np.nan  # no person found in the first frames
+            landmarks[i] = clip
 
-            # Random landmarks with slight class-dependent signal
-            # So the models have something to learn
-            base = rng.standard_normal((n_frames, num_features)).astype(np.float32)
-
-            if label == "Gesture":
-                # Add motion signal to wrist landmarks (indices 60-71)
-                base[:, 60:72] += 0.5 * np.sin(
-                    np.linspace(0, 4 * np.pi, n_frames)
-                ).reshape(-1, 1)
-            elif label == "Move":
-                # Add different motion pattern
-                base[:, 60:72] += 0.3 * np.cos(
-                    np.linspace(0, 2 * np.pi, n_frames)
-                ).reshape(-1, 1)
-
-            # Set visibility features (last value per landmark group) to ~0.8-1.0
-            for lm_idx in range(23):
-                base[:, lm_idx * 4 + 3] = rng.uniform(0.7, 1.0, n_frames)
-
-            landmarks_list.append(base)
-
-            corpus = corpora[i % len(corpora)]
-            metadata_list.append({
+            corpus = list(CORPORA)[i % len(CORPORA)]
+            fps, speaker_name = CORPORA[corpus]
+            metadata[i] = {
+                "video_name": f"{corpus}_video_{label}_{i}",
                 "corpus": corpus,
-                "speaker": f"{corpus}_speaker{i // len(corpora)}",
-                "video_id": f"{corpus}_video_{label}_{i}",
-            })
+                "speaker": speaker_name.format(i // len(CORPORA) + 1),
+                "fps": fps,
+                "n_frames": n_frames,
+            }
 
-        data[f"{label}_landmarks"] = np.array(landmarks_list, dtype=object)
-        data[f"{label}_metadata"] = np.array(metadata_list, dtype=object)
+        data[f"{label}_landmarks"] = landmarks
+        data[f"{label}_metadata"] = metadata
 
-    data["feature_names"] = np.array(
-        [f"landmark_{i // 4}_{'xyzv'[i % 4]}" for i in range(num_features)]
-    )
-
+    data["feature_names"] = np.array(WORLD_FEATURE_NAMES)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(output_path, **data)
-
-    # Print summary
-    print(f"Mock dataset saved to: {output_path}")
-    print(f"Size: {output_path.stat().st_size / 1024:.1f} KB")
-    print()
-    for label, count in label_video_counts.items():
-        frames = sum(len(data[f"{label}_landmarks"][i]) for i in range(count))
-        print(f"  {label}: {count} videos, {frames} frames")
+    print(f"Mock dataset saved to: {output_path} ({n_videos} clips per label)")
 
 
 if __name__ == "__main__":
-    output = Path("data/landmarks_world_92_structured_v3.npz")
-    generate_mock_dataset(output)
-    print("\nReady to test: python train_cnn.py --mode cv --quick --no-wandb")
+    parser = argparse.ArgumentParser(description="Generate mock training data.")
+    parser.add_argument("output_path", type=Path, help="Where to save the .npz file")
+    generate_mock_dataset(parser.parse_args().output_path)

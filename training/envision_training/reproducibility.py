@@ -1,16 +1,14 @@
-"""Reproducibility utilities — seed fixing, environment logging, artifact hashing."""
+"""Reproducibility utilities — seed fixing, environment logging."""
 
 from __future__ import annotations
 
-import hashlib
 import os
 import platform
 import sys
-from pathlib import Path
 from typing import Any, Dict
 
 
-def set_seeds(seed: int = 42) -> None:
+def set_seeds(seed: int) -> None:
     """Set all random seeds for reproducibility."""
     import numpy as np
 
@@ -62,16 +60,6 @@ def get_environment_info() -> Dict[str, Any]:
         pass
 
     return info
-
-
-def hash_file(path: Path | str) -> str:
-    """Compute SHA-256 hash of a file."""
-    path = Path(path)
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(8192), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def setup_gpu() -> None:
