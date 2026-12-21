@@ -300,7 +300,7 @@ When using `RealtimeGestureDetector.process_webcam()`, outputs are organized in 
 
 **Kinematic Features** include:
 - Spatial metrics: gesture space usage, volume, height
-- Temporal metrics: duration, holds, submovement counts
+- Temporal metrics: duration, holds, submovement counts. `duration`, `hold_time` and `hold_avg_duration` are in seconds
 - Dynamic metrics: peak speeds, accelerations, jerk values
 
 All outputs are designed for integration with research workflows, ELAN annotation software, and further analysis pipelines.

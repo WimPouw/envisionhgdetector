@@ -1,7 +1,5 @@
 """Kinematic calculations for tracked gestures."""
 
-import statistics
-
 from .mapping import JointNames
 from typing import NamedTuple, Tuple
 
@@ -159,7 +157,7 @@ def calculate_distance(positions, fps):
 
 
 def calc_holds(df, subslocs_L, subslocs_R, FPS, hand):
-    """Calculate hold features with safety checks."""
+    """Return the number of holds, and their total and average duration in seconds."""
     # Initialize with safe defaults
     if not isinstance(subslocs_L, (list, np.ndarray)) or len(subslocs_L) == 0:
         subslocs_L = np.array([0])
@@ -244,15 +242,13 @@ def calc_holds(df, subslocs_L, subslocs_R, FPS, hand):
             hold_cluster = [cluster for cluster in hold_cluster if cluster[0] >= initial_move]
 
             # Calculate statistics
-            hold_durations = []
             for cluster in hold_cluster:
                 if len(cluster) >= 3:
                     hold_count += 1
                     hold_time += len(cluster)
-                    hold_durations.append(len(cluster))
 
             # Calculate final metrics with safety checks
             hold_time = hold_time / FPS if FPS > 0 else 0
-            hold_avg = statistics.mean(hold_durations) if hold_durations else 0
+            hold_avg = hold_time / hold_count if hold_count > 0 else 0
 
     return hold_count, hold_time, hold_avg
