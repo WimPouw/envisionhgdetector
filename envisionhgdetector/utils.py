@@ -124,8 +124,25 @@ def create_segments(predictions: pd.DataFrame) -> pd.DataFrame:
         SegmentColumns.END_FRAME_IDX, SegmentColumns.SEGMENT_IDX, SegmentColumns.PREDICTION, SegmentColumns.DURATION,
     ])
 
-def valid_float(value: float) -> bool:
-    return value >= 0 and value <= 1.0
+def find_videos(input_folder: Path, output_folder: Path, video_pattern: str) -> list[Path]:
+    """Return the videos in input_folder and its subfolders, sorted.
+
+    Leaves out hidden files, e.g. "._video.mp4" from macOS, and the videos that this package made in
+    output_folder, in case it is inside input_folder.
+    """
+    results_folder = (output_folder / DIRS.VIDEOS).absolute()
+
+    def is_result(path: Path) -> bool:
+        path = path.absolute()
+        if results_folder not in path.parents:
+            return False
+        folders = path.relative_to(results_folder).parts[:-1]  # e.g. (video name, "postprocessing")
+        return len(folders) >= 2 and folders[1] in (DIRS.INFERENCE, DIRS.POSTPROCESSING)
+
+    return [
+        path for path in sorted(input_folder.rglob(video_pattern))
+        if path.is_file() and not path.name.startswith(".") and not is_result(path)
+    ]
 
 def return_path(output_type: str, output_folder: str | Path, video_name: str | None = None, *, create_parents: bool = True, **kwargs) -> Path | None:
     '''
@@ -142,7 +159,7 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
         create_parents (bool): Create output directories. Use False for input lookups.
         **kwargs: Additional keyword arguments for segment videos.
     **kwargs:
-        model_name (str): Optional model suffix for "features" and "segments".
+        model_name (str): Optional model suffix for "features", "segments" and "segment_features".
         segment_video_path (str | Path): Source clip path when locating segment
             retracking outputs. Outputs are placed beside this clip.
         segment_idx (int): Index of the segment (required for "segment_videos").
@@ -234,7 +251,8 @@ def return_path(output_type: str, output_folder: str | Path, video_name: str | N
                 start_time = kwargs['start_time']
                 end_time = kwargs['end_time']
                 segment_name = f"{video_name}_segment_{segment_idx}_{prediction}_{start_time:.2f}_{end_time:.2f}"
-                return_name = Path(DIRS.POSTPROCESSING) / DIRS.SEGMENTS / segment_name / f"{segment_name}_features.npy"
+                model_suffix = f"_{kwargs['model_name']}" if kwargs.get("model_name") else ""
+                return_name = Path(DIRS.POSTPROCESSING) / DIRS.SEGMENTS / segment_name / f"{segment_name}{model_suffix}_features.npy"
 
             except KeyError as e:
                 print(f"Error: Missing required keyword argument {e}")

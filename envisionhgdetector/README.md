@@ -38,93 +38,87 @@ If this fails with a missing package such as `tensorflow` or `mediapipe`, activa
 
 ## Command-Line Interface
 
-The commands below work in every terminal, also in PowerShell. To see all options:
+There are three commands:
 
 ```bash
-python -m envisionhgdetector.use_cli --help
+envisionhgdetector detect my_videos results     # find gestures in videos
+envisionhgdetector webcam                       # find gestures live
+envisionhgdetector compare my_videos results    # compare the gestures that detect found
 ```
 
-The command line uses lower thresholds than the Python API: 0.2 for the gesture probability, 0.2 seconds for gaps and 0.3 seconds for the minimum length. Change them with `--confidence-threshold`, `--min-gap` and `--min-length`. All three must be between 0 and 1.
+To see the options of a command, add `--help`:
+
+```bash
+envisionhgdetector detect --help
+```
+
+If the command is not found, use `python -m envisionhgdetector.use_cli` in place of `envisionhgdetector`.
+
+`detect` and `webcam` use lower thresholds than the Python API: 0.2 for the gesture probability, 0.2 seconds for gaps and 0.3 seconds for the minimum length. Change them with `--gesture-threshold`, `--min-gap` and `--min-length`.
 
 <details>
-<summary><b>Realtime webcam detector</b></summary>
+<summary><b>detect: find gestures in videos</b></summary>
 
-Run the LightGBM realtime detector with the default camera:
-
-```bash
-python -m envisionhgdetector.use_cli --detector realtime --confidence-threshold 0.2 --min-gap 0.2 --min-length 0.3 --camera-index 0
-```
-
-Useful realtime options:
-
-- `--duration 30` limits the session to 30 seconds.
-- `--no-display` disables the OpenCV preview window.
-- `--no-save-video` avoids saving the annotated webcam video.
-- `--no-create-gesture-segments` skips the gesture segments and their files.
-- Press `Q` in the preview window to stop an unlimited session.
-
-Realtime output is saved under:
-
-```text
-output_realtime/session_YYYYMMDD_HHMMSS/
-```
-
-The files are listed under [Output Files](#output-files).
-
-</details>
-
-<details>
-<summary><b>Installation test</b></summary>
-
-The test initializes the realtime detector without opening the webcam:
+The input is one video, or a folder with `.mp4` videos. Subfolders are included. The second folder is for the results (default: `output_detection`).
 
 ```bash
-python -m envisionhgdetector.use_cli --test
+envisionhgdetector detect path/to/input.mp4 results --model lightgbm
+envisionhgdetector detect path/to/videos results --model combined --label-video
 ```
 
-</details>
-
-<details>
-<summary><b>Analyze a saved realtime session</b></summary>
-
-Analyze the newest session:
-
-```bash
-python -m envisionhgdetector.use_cli --analyze-session
-```
-
-Analyze a specific session:
-
-```bash
-python -m envisionhgdetector.use_cli --analyze-session output_realtime/session_20260923_120000
-```
-
-</details>
-
-<details>
-<summary><b>Default video detector</b></summary>
-
-The `default` detector processes a video file using the selected model.
-
-CNN-B video processing:
-
-```bash
-python -m envisionhgdetector.use_cli --detector default --model cnn_b --video path/to/input.mp4 --output-folder output_cnn_b
-```
-
-LightGBM video processing:
-
-```bash
-python -m envisionhgdetector.use_cli --detector default --model lightgbm --video path/to/input.mp4 --output-folder output_lightgbm
-```
-
-Common options:
-
+- `--model` is `cnn_b` (default), `lightgbm` or `combined`, which uses the mean of both.
+- `--label-video` also makes videos with the labels and a confidence graph.
 - `--elan-only` writes the ELAN output without saving the other prediction artifacts.
 - `--config path/to/config.yaml` supplies a custom model configuration.
 - `--weights path/to/weights.h5` (CNN-B) or `.json`/`.pkl` (LightGBM) supplies custom model weights.
 
-The output includes predictions, segments, features and an ELAN file. To create a labeled video, use [`label_video`](#labeled-videos).
+`--config` and `--weights` are for a single model. For combined, use the [Python class](#combined-detector).
+
+</details>
+
+<details>
+<summary><b>webcam: find gestures live</b></summary>
+
+Run the LightGBM realtime detector with the default camera. Press `Q` in the preview window to stop.
+
+```bash
+envisionhgdetector webcam
+```
+
+- `--duration 30` limits the session to 30 seconds.
+- `--camera-index 1` uses another camera.
+- `--output-folder path/to/folder` saves the session there (default: `output_realtime`).
+- `--no-display` disables the OpenCV preview window.
+- `--no-save-video` avoids saving the annotated webcam video.
+- `--no-create-gesture-segments` skips the gesture segments and their files.
+
+Every session gets its own folder `session_YYYYMMDD_HHMMSS/`. The files are listed under [Output Files](#output-files).
+
+Show the results of the newest session, or of a specific one:
+
+```bash
+envisionhgdetector webcam --analyze
+envisionhgdetector webcam --analyze output_realtime/session_20260923_120000
+```
+
+Check the installation without opening the webcam:
+
+```bash
+envisionhgdetector webcam --test
+```
+
+</details>
+
+<details>
+<summary><b>compare: compare the gestures</b></summary>
+
+Run `detect` first, and use the same two folders:
+
+```bash
+envisionhgdetector compare path/to/videos results
+```
+
+This cuts every gesture out of the videos, tracks the body in each clip, and calculates the kinematic features and DTW distances. To explore the result, open the [dashboard](dashboard/README.md) and choose the results folder.
 
 </details>
 
@@ -206,7 +200,7 @@ To explore the results, open the [dashboard](dashboard/README.md) and choose `da
 
 ## Combined Detector
 
-The combined detector is available as a Python class. The current `use_cli.py` branch for `--detector combined` is intentionally not implemented yet.
+The combined detector is available as a Python class, and on the command line with `detect --model combined`.
 
 ```python
 from envisionhgdetector import CombinedGestureDetector
@@ -238,7 +232,7 @@ The combined detector:
 - Saves model features when available.
 - Creates an ELAN annotation.
 
-Use `process_folder` for all videos in a folder, without its subfolders. Your own configs and model files can be given per model, ex: `cnn_config_path` and `cnn_weights_path`. The thresholds are the same for both models and the combined result.
+Use `process_folder` for all videos in a folder and its subfolders. Your own configs and model files can be given per model, ex: `cnn_config_path` and `cnn_weights_path`. The thresholds are the same for both models and the combined result.
 
 For pre-extracted world landmarks:
 
@@ -314,7 +308,7 @@ from envisionhgdetector import label_video
 label_video(video_path="input/example.mp4", output_folder="output/lightgbm")
 ```
 
-All file-based inference, rendering, and postprocessing calls receive the dataset output root, not `videos/` or a per-video directory. `label_video_batch` does the same for all videos in a folder, without its subfolders. For results of the combined detector, the video shows the combined label, and the graph has one line per model, so you can see where they disagree.
+All file-based inference, rendering, and postprocessing calls receive the dataset output root, not `videos/` or a per-video directory. `label_video_batch` does the same for all videos in a folder and its subfolders. For results of the combined detector, the video shows the combined label, and the graph has one line per model, so you can see where they disagree.
 
 The older `video_output_folder` / `videos_output_folder` keyword names are replaced by `output_folder`. Realtime session output remains separate from this layout.
 
@@ -407,7 +401,7 @@ Activate the environment used by the project, then rerun the import test. The pa
 
 ### Missing model files
 
-When no custom paths are provided, the detector uses the model files in `pre_built_models/` in the package. Use `--config` and `--weights`, or `config_path` and `weights_path` in Python, when testing with local model artifacts. Always use the config that belongs to the weights.
+When no custom paths are provided, the detector uses the model files in `pre_built_models/` in the package. Use `--config` and `--weights` with `detect`, or `config_path` and `weights_path` in Python, when testing with local model artifacts. Always use the config that belongs to the weights.
 
 ### Warning about the LightGBM model
 
@@ -419,9 +413,8 @@ The shipped LightGBM model is in an older file format, so loading it gives a war
 
 ### No webcam
 
-Use `--camera-index 1` or another available device index. For automated or headless testing, use `--test` instead of starting webcam processing.
+Use `webcam --camera-index 1` or another available device index. For automated or headless testing, use `webcam --test` instead of starting webcam processing.
 
 <!-- ## Current Limitations
 
-- The CLI combined-detector branch is not implemented; use the Python API shown above.
 - Full runtime testing requires the project's machine-learning and video dependencies. -->

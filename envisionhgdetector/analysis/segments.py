@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from tqdm import tqdm
 from envisionhgdetector.state import SegmentColumns
@@ -99,16 +99,18 @@ def cut_by_segments(
     if not filter_video_paths([video_path], video_scope):
         raise ValueError(f"Video path does not match video_scope={video_scope!r}: {video_path}")
     segments_csv_path = return_path("segments", data_folder, video_name, create_parents=False)
-    features_npy_path = return_path("features", data_folder, video_name, create_parents=False)
+    # Results of CombinedGestureDetector have one features file per model
+    features_paths = {
+        model_name: return_path("features", data_folder, video_name, model_name=model_name, create_parents=False)
+        for model_name in (None, "cnn", "lightgbm")
+    }
     if segments_csv_path is None:
         raise ValueError(f"Could not find segments CSV for video: {video_name}")
-    if features_npy_path is None:
-        raise ValueError(f"Could not find features NPY for video: {video_name}")
 
     if not segments_csv_path.exists():
         raise ValueError(f"Segments CSV file does not exist: {segments_csv_path}")
-    if not features_npy_path.exists():
-        raise ValueError(f"Features NPY file does not exist: {features_npy_path}")
+    if not any(path.exists() for path in features_paths.values()):
+        raise ValueError(f"Features NPY file does not exist: {features_paths[None]}")
     if not video_path.exists():
         raise ValueError(f"Video file does not exist: {video_path}")
     
@@ -119,8 +121,10 @@ def cut_by_segments(
     print(f"Cutting video: {video_path} into segments based on {segments_csv_path}")
     _cut_video(video_path=video_path, segments_df=segments_df, output_folder=data_folder, video_name=video_name)
 
-    print(f"Cutting features: {features_npy_path} into segments based on {segments_csv_path}")
-    _cut_features(segments_df=segments_df, features_npy_path=features_npy_path, output_folder=data_folder, video_name=video_name)
+    for model_name, features_npy_path in features_paths.items():
+        if features_npy_path.exists():
+            print(f"Cutting features: {features_npy_path} into segments based on {segments_csv_path}")
+            _cut_features(segments_df=segments_df, features_npy_path=features_npy_path, output_folder=data_folder, video_name=video_name, model_name=model_name)
 
 def _cut_video(video_path: Path, segments_df: pd.DataFrame, output_folder: str | Path, video_name: str):
     video_obj = None
@@ -172,7 +176,7 @@ def _cut_video(video_path: Path, segments_df: pd.DataFrame, output_folder: str |
         if video_obj is not None:
             video_obj.close()
         
-def _cut_features(segments_df: pd.DataFrame, features_npy_path: Path, output_folder: str | Path, video_name: str):
+def _cut_features(segments_df: pd.DataFrame, features_npy_path: Path, output_folder: str | Path, video_name: str, model_name: Optional[str]):
     features = np.load(features_npy_path)
     for _, segment in segments_df.iterrows():
         try:
@@ -186,6 +190,7 @@ def _cut_features(segments_df: pd.DataFrame, features_npy_path: Path, output_fol
             # extract features segments
             features_path = return_path(
                 output_type="segment_features",
+                model_name=model_name,
                 output_folder=output_folder,
                 video_name=video_name,
                 segment_idx=segment_idx,

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, SegmentColumns, color_map
-from envisionhgdetector.utils import process_each_file, return_path
+from envisionhgdetector.utils import find_videos, process_each_file, return_path
 from .helpers import get_label_at_time, get_confidence_window, validate_prediction_times, fix_codex
 
 
@@ -40,7 +40,7 @@ def label_video_batch(
     window_duration: Optional[float] = None,
     video_extension: Optional[str] = ".mp4"
 ) -> Dict[str, Dict]:
-    """Render input videos using inference saved beneath the dataset output root.
+    """Render the videos in a folder and its subfolders, using inference saved beneath the dataset output root.
 
     A failed video, e.g. one without saved inference, does not stop the others (see process_each_file).
 
@@ -66,10 +66,7 @@ def label_video_batch(
         )
         return {}
 
-    video_paths = [
-        path for path in videos_input_folder.glob(f"*{video_extension}")
-        if not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
-    ]
+    video_paths = find_videos(videos_input_folder, output_folder, f"*{video_extension}")
     results = process_each_file(video_paths, label, output_folder)
     return {path.stem: result for path, result in results.items()}
 

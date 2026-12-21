@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Tuple
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.default_config import load_model_config
 from envisionhgdetector.state import VALID_MODEL_NAMES, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, postprocess_predictions, process_each_file, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, find_videos, postprocess_predictions, process_each_file, return_path
 from envisionhgdetector import CNNGestureModel, LightGBMGestureModel
 
 
@@ -121,8 +121,8 @@ class GestureDetector():
         print(f"Done processing {video_name} with {self.model_type}")
         return {"stats": stats, "output_path": elan_save_path}
     
-    def process_folder(self, input_folder: str | Path, output_folder: str | Path, video_pattern: str = "*.mp4") -> Dict[str, Dict]:
-        """Process all videos in a folder. A failed video does not stop the others.
+    def process_folder(self, input_folder: str | Path, output_folder: str | Path, video_pattern: str = "*.mp4", elan_only: bool = False) -> Dict[str, Dict]:
+        """Process all videos in a folder and its subfolders. A failed video does not stop the others.
 
         Returns:
             One dict per video name, as from process_video, plus "error": the reason if the video failed, else None
@@ -134,12 +134,8 @@ class GestureDetector():
         output_folder.mkdir(parents=True, exist_ok=True)
         
         # Get all videos
-        videos = [
-            path
-            for path in input_folder.rglob(video_pattern)
-            if path.is_file() and not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
-        ]
+        videos = find_videos(input_folder, output_folder, video_pattern)
         
-        results = process_each_file(videos, lambda path: self.process_video(path, output_folder), output_folder)
+        results = process_each_file(videos, lambda path: self.process_video(path, output_folder, elan_only), output_folder)
         no_result = {"stats": None, "output_path": None}  # for failed videos
         return {path.stem: {**no_result, **result} for path, result in results.items()}

@@ -28,6 +28,9 @@ setup(
     ],
     python_requires=">=3.10",
     install_requires=required,
+    entry_points={
+        'console_scripts': ['envisionhgdetector=envisionhgdetector.use_cli:main'],
+    },
     include_package_data=True,
     package_data={
         'envisionhgdetector': [

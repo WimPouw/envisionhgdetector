@@ -6,7 +6,7 @@ from typing import Dict, Optional
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.config_schema import Thresholds
 from envisionhgdetector.state import Labels, ModelNames, PredictionColumns, StatsKeys
-from envisionhgdetector.utils import create_elan_file, create_segments, get_prediction, postprocess_predictions, process_each_file, return_path
+from envisionhgdetector.utils import create_elan_file, create_segments, find_videos, get_prediction, postprocess_predictions, process_each_file, return_path
 
 
 def combine_predictions(
@@ -199,8 +199,9 @@ class CombinedGestureDetector:
         output_folder: str | Path,
         video_pattern: str = "*.mp4",
         stride: int = 1,
+        elan_only: bool = False,
     ) -> Dict[str, Dict[str, object]]:
-        """Process every matching video with both models. A failed video does not stop the others.
+        """Process every matching video in a folder and its subfolders with both models. A failed video does not stop the others.
 
         Returns:
             One dict per file name, as from process_video, plus "error": the reason if the video failed, else None
@@ -210,13 +211,10 @@ class CombinedGestureDetector:
         if not input_folder.is_dir():
             raise FileNotFoundError(f"Folder not found: {input_folder}")
         output_folder.mkdir(parents=True, exist_ok=True)
-        video_paths = [
-            path for path in input_folder.glob(video_pattern)
-            if not path.name.startswith(".")  # hidden files, e.g. "._video.mp4" from macOS
-        ]
+        video_paths = find_videos(input_folder, output_folder, video_pattern)
         results = process_each_file(
             video_paths,
-            lambda path: self.process_video(path, output_folder, stride=stride),
+            lambda path: self.process_video(path, output_folder, elan_only, stride),
             output_folder,
         )
         no_result = {"stats": None, "output_path": None}  # for failed videos

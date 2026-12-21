@@ -51,6 +51,15 @@ Note: This package is CPU-only for wider compatibility and ease of use. On Macs 
 
 ## Quick Start
 
+### Command Line
+Without writing code, for all videos in a folder:
+```bash
+envisionhgdetector detect path/to/videos path/to/output --label-video
+```
+See the [package usage guide](envisionhgdetector/README.md#command-line-interface) for the other commands: `webcam` and `compare`.
+
+### Python
+
 Set your folders once. The examples below use them:
 ```python
 input_folder = "path/to/videos"
