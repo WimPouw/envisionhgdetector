@@ -200,6 +200,8 @@ output_folder/
     gesture_visualization.csv
 ```
 
+> **Use a new output folder for every run.** Running the detector again with the same output folder, for example with another model or other thresholds, overwrites the earlier results without a warning. Gesture clips of the earlier run stay in `segments/`, so they can end up in the comparison of the gestures.
+
 <details>
 <summary><b>Batch Video Processing Output</b></summary>
 

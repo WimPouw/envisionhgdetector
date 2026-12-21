@@ -356,6 +356,8 @@ distances, names, features = post.compute_gesture_kinematics_dtw()
 
 ## Output Files
 
+> **Use a new output folder for every run.** The file names do not contain the model or the thresholds. Running the detector again with the same output folder overwrites the earlier results without a warning. Gesture clips of the earlier run stay in `postprocessing/segments/`, so `compare` and the advanced processing steps can also use gestures that are no longer in the results.
+
 `GestureDetector.process_video()` writes its files to `videos/<video name>/inference/` in the `output_folder`. With a video named `example.mp4`, it produces:
 
 | File | Contents |

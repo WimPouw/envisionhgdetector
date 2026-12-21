@@ -62,7 +62,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     detect = commands.add_parser("detect", help="find gestures in one video or in all videos of a folder")
     detect.add_argument("input", type=Path, help="video, or folder with .mp4 videos (also in subfolders)")
     detect.add_argument("output", type=Path, nargs="?", default=Path("output_detection"),
-                        help="folder for the results (default: %(default)s)")
+                        help="folder for the results; earlier results in it are overwritten (default: %(default)s)")
     detect.add_argument("--model", choices=(*VALID_MODEL_NAMES, COMBINED), default=VALID_MODEL_NAMES[0],
                         help="combined uses the mean of both models (default: %(default)s)")
     detect.add_argument("--label-video", action="store_true", help="also make videos with the labels on screen")
