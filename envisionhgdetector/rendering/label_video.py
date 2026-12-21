@@ -303,8 +303,8 @@ def _draw_confidence_graph(frame, graph_layout, min_time, max_time, times, outpu
                 (graph_pos_x - 3, tick_y), 
                 (graph_pos_x, tick_y), 
                 (180, 180, 180), 1)
-        cv2.putText(frame, f"{tick:.1f}", 
-                    (graph_pos_x - 25, tick_y + 4), 
+        cv2.putText(frame, f"{tick:.2f}",
+                    (graph_pos_x - 32, tick_y + 4),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.35, (180, 180, 180), 1)
         cv2.line(frame, 
                 (graph_pos_x, tick_y), 
@@ -345,8 +345,12 @@ def _draw_threshold_line(frame, graph_pos_x, graph_pos_y, graph_width, graph_hei
     y = graph_pos_y + graph_height - int(threshold * graph_height)
     for x in range(graph_pos_x, graph_pos_x + graph_width, 8):
         cv2.line(frame, (x, y), (x+4, y), color, 1)
-    cv2.putText(frame, f"{label}:{threshold:.1f}", 
-                (graph_pos_x + graph_width + 4, y + 4), 
+
+    # Write the value below the graph, on the right of the legend row
+    text = f"{label}:{threshold:.2f}"
+    text_width = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.35, 1)[0][0]
+    cv2.putText(frame, text,
+                (graph_pos_x + graph_width - text_width, graph_pos_y + graph_height + 15),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.35, color, 1)
     return frame
     
