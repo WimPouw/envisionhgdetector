@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 
 from envision_training.cnn_trainer import CNNTrainer
 from envision_training.lgbm_trainer import LGBMTrainer
-from envision_training.reproducibility import get_environment_info
+from envision_training.reproducibility import get_run_info
 from envision_training.trainer import Config, train_cv, train_final, train_holdout
 
 from envisionhgdetector.default_config import CONFIG_CLASSES
@@ -48,7 +48,7 @@ def describe_run(config: Config) -> Dict[str, Any]:
     The settings have their own key, because W&B does not let a sweep run add to the sections
     that the sweep has values for.
     """
-    return {"settings": config.to_dict(), "environment": get_environment_info()}
+    return {"settings": config.to_dict(), "environment": get_run_info(config.data.npz_path)}
 
 
 def run_sweep(args: argparse.Namespace, config_path: Path, run_name: str, output_dir: Path) -> None:

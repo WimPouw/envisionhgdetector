@@ -22,7 +22,7 @@ def save_config(model_name: str, run_config: Dict[str, Any], run_path: str, outp
     """Write the config file of a run. run_config is what describe_run in train.py stored."""
     if "settings" not in run_config:
         raise ValueError(f"Run {run_path} has no settings. Was its sweep started with train.py?")
-    content = {**run_config["settings"], "provenance": {"wandb_run": run_path, **run_config["environment"]}}
+    content = {**run_config["settings"], "provenance": {**run_config["environment"], "wandb_run": run_path}}
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(yaml.safe_dump(content, sort_keys=False))
     CONFIG_CLASSES[model_name][0].from_yaml(output_path)  # raises an error if train.py could not read it

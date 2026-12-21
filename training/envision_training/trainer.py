@@ -23,7 +23,7 @@ from .data import (
     print_dataset_summary,
 )
 from .evaluation import evaluate_windows
-from .reproducibility import get_environment_info, set_seeds
+from .reproducibility import get_run_info, set_seeds
 
 Config = CNNConfig | LGBMConfig
 Videos = Dict[str, List[np.ndarray]]  # landmark frames of every clip, per label
@@ -91,7 +91,7 @@ def _save(trainer: Trainer, folder: Path, results: Dict[str, Any]) -> None:
     """Save the model, its config file and the results. GestureDetector can load the two files."""
     folder.mkdir(parents=True, exist_ok=True)
     trainer.save(folder)
-    config = replace(trainer.config, provenance={**get_environment_info(), **trainer.info()})
+    config = replace(trainer.config, provenance={**get_run_info(trainer.config.data.npz_path), **trainer.info()})
     config.to_yaml(folder / DEFAULT_CONFIGS[trainer.model_name])
     _save_results(folder, results)
 

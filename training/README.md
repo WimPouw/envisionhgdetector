@@ -109,7 +109,7 @@ Other options:
 | File | Content |
 |---|---|
 | `best_cnn_b.h5` or `best_lightgbm.json` | The model |
-| `best_cnn_b_config.yaml` or `best_lgbm_config.yaml` | Its settings. `provenance` has the versions it was trained with |
+| `best_cnn_b_config.yaml` or `best_lgbm_config.yaml` | Its settings. `provenance` says how it was trained: computer, versions, git commit, and the name and hash of the dataset |
 | `results.json` | The metrics. After `final`, only facts about the training |
 | `training_history.csv` (CNN) | The loss per epoch |
 | `feature_importance.csv` (LightGBM) | How much each feature contributes |
