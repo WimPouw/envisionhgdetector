@@ -104,7 +104,7 @@ Frames without a person are NoGesture, with `prediction_available` = False.
 
 When the values of an existing feature set change, raise its `version`. LightGBM models store the version, and then refuse to load with the wrong features.
 
-The training data only has world landmarks. The CNN can therefore only be trained on `world` for now: another per-frame set needs a new dataset and changes in `build_dataset.py`, `data.py` and `cnn_trainer.py`.
+The training data only has world landmarks. A per-frame set can only be used for training if it can be made from them, with the function `from_world` in the registry. Other per-frame sets need a new dataset and changes in `build_dataset.py`, `data.py` and `cnn_trainer.py`.
 
 `basic` and `extended` cannot be selected, because some of their values are wrong. The registry says why.
 

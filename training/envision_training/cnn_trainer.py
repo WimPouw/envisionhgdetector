@@ -57,10 +57,10 @@ class CNNTrainer(Trainer):
     def __init__(self, config: CNNConfig):
         super().__init__(config)
         setup_gpu()
-        feature_set = get_feature_set(config.features.set)
-        if feature_set.name != "world":
-            raise NotImplementedError(f"The training data only has the 'world' features, not {feature_set.name!r}.")
-        self.model = build_cnn(config.features.window_length, feature_set.width, config.model)
+        self.feature_set = get_feature_set(config.features.set)
+        if self.feature_set.from_world is None:
+            raise ValueError(f"Feature set {self.feature_set.name!r} cannot be made from the world landmarks in the training data.")
+        self.model = build_cnn(config.features.window_length, self.feature_set.width, config.model)
         self.model.compile(
             optimizer=tf.keras.optimizers.Adam(
                 learning_rate=config.training.learning_rate, clipnorm=config.training.clipnorm
@@ -71,6 +71,7 @@ class CNNTrainer(Trainer):
 
     def fit(self, videos: Videos, corpora: Dict[str, List[str]], val_videos: Optional[Videos], seed: int, log: Log) -> None:
         training = self.config.training
+        videos = {label: [self.feature_set.from_world(video) for video in label_videos] for label, label_videos in videos.items()}
         callbacks = [tf.keras.callbacks.LambdaCallback(
             on_epoch_end=lambda epoch, logs: log({
                 "epoch": epoch, **{key: logs[name] for key, name in (("train/loss", "loss"), ("val/loss", "val_loss")) if name in logs}
@@ -100,7 +101,9 @@ class CNNTrainer(Trainer):
         is_gesture, windows = [], []
         for label, label_videos in videos.items():
             for video in label_videos:
-                video_windows = create_windows(video, self.config.features.window_length, self.config.training.val_stride)
+                video_windows = create_windows(
+                    self.feature_set.from_world(video), self.config.features.window_length, self.config.training.val_stride
+                )
                 windows.append(video_windows)
                 is_gesture.append(np.full(len(video_windows), label == Labels.GESTURE))
         return np.concatenate(is_gesture), np.concatenate(windows)

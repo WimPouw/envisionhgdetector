@@ -1,0 +1,50 @@
+# Compares feature sets with the settings of the shipped model. Use it with --mode sweep:
+# every feature set gets one cross-validation with the same folds.
+
+data:
+  npz_path: data/world_landmarks_v1.npz  # made by build_dataset.py
+  class_labels: [NoGesture, Gesture]
+  min_video_length: 25
+
+features:
+  set: engineered  # replaced by the values under sweep
+  window_length: 5
+  target_fps: null  # every frame
+
+model:
+  num_leaves: 47
+  max_depth: 5
+  learning_rate: 0.021826140917055
+  n_estimators: 1500
+  min_data_in_leaf: 81
+  feature_fraction: 0.8906356544993048
+  bagging_fraction: 0.5036602572218941
+  bagging_freq: 5
+  lambda_l1: 0.0038442917945291006
+  lambda_l2: 0.011491846463936277
+  class_weight_power: 0.7345093152061501
+  objective: multiclass
+  boosting_type: gbdt
+  metric: multi_logloss
+
+training:
+  window_stride: 2
+  early_stopping_rounds: 100
+  seed: 42
+
+validation:
+  n_folds: 3
+  test_ratio: 0.3
+  early_stopping_ratio: 0.15
+  eval_threshold: 0.5
+
+sweep:
+  method: grid  # try every value once
+  metric:
+    name: mean_balanced_accuracy  # mean of the folds
+    goal: maximize
+  parameters:
+    features:
+      parameters:
+        set:
+          values: [engineered, engineered_no_visibility, world_window_no_visibility]

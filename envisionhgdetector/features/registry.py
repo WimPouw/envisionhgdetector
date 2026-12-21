@@ -15,6 +15,15 @@ from .frame_features import (
     extract_world,
 )
 from .landmarks import WORLD_FEATURE_NAMES
+from .no_visibility import (
+    ENGINEERED_NO_VISIBILITY_NAMES,
+    WORLD_NO_VISIBILITY_NAMES,
+    WORLD_WINDOW_NO_VISIBILITY_NAMES,
+    extract_engineered_no_visibility,
+    extract_world_no_visibility,
+    extract_world_window_no_visibility,
+    remove_visibility,
+)
 
 
 @dataclass(frozen=True)
@@ -24,6 +33,8 @@ class FeatureSet:
     per_window is False for functions called as extract(results, width, height), which return
     the values of one frame, and True for extract(video, window_length, stride), which returns
     one row per window. A feature set with a known problem cannot be selected.
+    from_world makes the values of a per-frame set from the 92 world values, shape (n_frames, 92).
+    None if that is not possible: the set can then not be used for training or for landmarks.
     Note:
     Raise version whenever the values of a feature set change. Models store it, so a model
     trained on other values is not used by accident.
@@ -35,6 +46,7 @@ class FeatureSet:
     per_window: bool
     version: int
     problem: Optional[str] = None
+    from_world: Optional[Callable] = None
 
     @property
     def width(self) -> int:
@@ -52,10 +64,23 @@ class FeatureSet:
 FEATURE_SETS = {
     feature_set.name: feature_set
     for feature_set in (
-        FeatureSet("world", extract_world, WORLD_FEATURE_NAMES, per_window=False, version=1),
+        FeatureSet("world", extract_world, WORLD_FEATURE_NAMES, per_window=False, version=1, from_world=np.asarray),
         FeatureSet("basic", extract_basic, BASIC_FEATURE_NAMES, per_window=False, version=1, problem=BASIC_EXTENDED_PROBLEM),
         FeatureSet("extended", extract_extended, EXTENDED_FEATURE_NAMES, per_window=False, version=1, problem=BASIC_EXTENDED_PROBLEM),
         FeatureSet("engineered", extract_engineered, ENGINEERED_FEATURE_NAMES, per_window=True, version=1),
+        # To test if the models need the visibility scores
+        FeatureSet(
+            "world_no_visibility", extract_world_no_visibility, WORLD_NO_VISIBILITY_NAMES,
+            per_window=False, version=1, from_world=remove_visibility,
+        ),
+        FeatureSet(
+            "engineered_no_visibility", extract_engineered_no_visibility, ENGINEERED_NO_VISIBILITY_NAMES,
+            per_window=True, version=1,
+        ),
+        FeatureSet(
+            "world_window_no_visibility", extract_world_window_no_visibility, WORLD_WINDOW_NO_VISIBILITY_NAMES,
+            per_window=True, version=1,
+        ),
     )
 }
 

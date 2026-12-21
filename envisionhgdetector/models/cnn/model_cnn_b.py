@@ -94,7 +94,8 @@ class CNNGestureModel(ModelTemplate):
         frame_step = get_frame_step(fps, self.config.target_fps)
         used_landmarks = landmarks_per_frame[::frame_step]
         check_enough_frames(len(used_landmarks), self.config.window_length)
-        labels, probabilities = self._predict_frames(used_landmarks, stride)
+        features = self.config.feature_set.from_world(used_landmarks)
+        labels, probabilities = self._predict_frames(features, stride)
         return create_predictions(n_frames, fps, frame_step, range(0, n_frames, frame_step), labels, probabilities)
 
     def predict_video(

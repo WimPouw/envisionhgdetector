@@ -10,6 +10,7 @@ from envision_training.evaluation import evaluate_windows
 from envision_training.lgbm_trainer import LGBMTrainer
 from envision_training.trainer import train_cv, train_final, train_holdout
 from generate_mock_data import generate_mock_dataset
+from train import CONFIGS_DIR, load_config
 
 from envisionhgdetector import GestureDetector
 from envisionhgdetector.config_schema import CNNConfig, LGBMConfig
@@ -49,6 +50,26 @@ def test_final_model_works_in_inference(setup, tmp_path, landmarks):
     detector = load_detector(trainer_class.model_name, tmp_path)
     table = detector.predict_labels_from_landmarks(landmarks, fps=25)
     assert table.gesture_confidence.iloc[-1] > 0
+
+
+@pytest.mark.parametrize("name", ["world_no_visibility", "engineered_no_visibility", "world_window_no_visibility"])
+def test_models_without_visibility(name, mock_file, tmp_path, landmarks):
+    """Train on the feature set as in the sweep, and check that inference ignores the visibility scores."""
+    model_name, trainer_class = ("cnn_b", CNNTrainer) if name == "world_no_visibility" else ("lightgbm", LGBMTrainer)
+    config = load_config(model_name, CONFIGS_DIR / f"compare_features_{model_name}.yaml", mock_file, quick=True)
+    values = config.sweep["parameters"]["features"]["parameters"]["set"]["values"]
+    assert name in values
+    config.apply_sweep_values({"features": {"set": name}})
+    train_final(trainer_class, config, tmp_path, use_wandb=False)
+
+    detector = load_detector(model_name, tmp_path)
+    table = detector.predict_labels_from_landmarks(landmarks, fps=25)
+    changed = landmarks.copy()
+    changed[:, 3::4] += 5  # x, y, z, visibility
+    assert table.gesture_confidence.iloc[-1] > 0
+    assert detector.predict_labels_from_landmarks(changed, fps=25).equals(table)
+    changed[:, 0::4] *= 5
+    assert not detector.predict_labels_from_landmarks(changed, fps=25).equals(table)
 
 
 def test_same_seed_gives_the_same_model(setup, tmp_path, landmarks):

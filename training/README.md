@@ -73,6 +73,15 @@ Other options:
 | `--project` | W&B project. Default: `envisionhg-cnn` or `envisionhg-lgbm` |
 | `--sweep-count` | Number of sweep runs. Default: 50 |
 
+## Compare feature sets
+
+To see which input works best, for example with or without the visibility scores, run a sweep with the file for the model. It uses the settings of the shipped model, and trains one cross-validation per feature set:
+
+```bash
+python training/train.py --model lightgbm --mode sweep --config training/configs/compare_features_lightgbm.yaml
+python training/train.py --model cnn_b --mode sweep --config training/configs/compare_features_cnn_b.yaml
+```
+
 ## From sweep to released model
 
 1. **Search for settings.** The sweep optimises the balanced accuracy, averaged over the folds. The values to try are in the `sweep` section of the config.
