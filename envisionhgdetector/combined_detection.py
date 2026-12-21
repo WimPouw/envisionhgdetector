@@ -145,7 +145,7 @@ class CombinedGestureDetector:
             raise FileNotFoundError(f"Video not found: {video_path}")
 
         video_name = video_path.stem
-        predictions, stats, segments, _, timestamps = self.predict_video(
+        predictions, stats, segments, _, _ = self.predict_video(
             video_path,
             stride=stride,
         )
@@ -169,17 +169,8 @@ class CombinedGestureDetector:
                 )
                 model_segments.to_csv(model_segments_path, index=False)
 
-            if hasattr(self, "last_cnn_features") and len(self.last_cnn_features) > 0:
-                np.save(
-                    return_path("features", output_folder, video_name, model_name="cnn"),
-                    np.asarray(self.last_cnn_features),
-                )
-            if hasattr(self, "last_lgbm_features") and len(self.last_lgbm_features) > 0:
-                np.save(
-                    return_path("features", output_folder, video_name, model_name="lightgbm"),
-                    np.asarray(self.last_lgbm_features),
-                )
-
+            for model_name, features in (("cnn", self.last_cnn_features), ("lightgbm", self.last_lgbm_features)):
+                np.save(return_path("features", output_folder, video_name, model_name=model_name), features)
 
         elan_path = return_path("elan", output_folder, video_name)
         create_elan_file(

@@ -54,9 +54,10 @@ class GestureDetector():
         """Predict a video with one row per video frame.
 
         Returns:
-            Predictions, statistics, segments, features of the model, and the times of the features
+            Predictions, statistics, segments, features of the model, and the time of each frame.
+            The features also have one row per video frame, NaN for frames without features.
         """
-        predictions, features, timestamps = self.model.predict_video(video_path, stride)
+        predictions, features = self.model.predict_video(video_path, stride)
         predictions = postprocess_predictions(predictions, self.thresholds.min_gap_s, self.thresholds.min_length_s)
         segments = create_segments(predictions)
         print(f"Created {len(segments)} segments from predictions.")
@@ -66,8 +67,8 @@ class GestureDetector():
             StatsKeys.MODEL_TYPE: self.model_type,
         }
         if self.model_type == ModelNames.LIGHTGBM:
-            stats["lightgbm_features"] = len(features)
-        return predictions, stats, segments, features, timestamps
+            stats["lightgbm_features"] = int((~np.isnan(features).all(axis=1)).sum())  # frames with features
+        return predictions, stats, segments, features, predictions[PredictionColumns.TIMESTAMP].tolist()
 
     def predict_labels_from_landmarks(self, landmarks_per_frame: np.ndarray, fps: float, stride: int = 1) -> pd.DataFrame:
         """Predict from landmarks with one row per video frame, post-processed as in predict_video."""
@@ -105,11 +106,10 @@ class GestureDetector():
             segments.to_csv(segments_save_path, index=False)
             print(f"Saved segments to {segments_save_path}")
 
-            # Save features (if available)
-            if len(features) > 0:
-                features_save_path = return_path("features", output_folder, video_name)
-                np.save(features_save_path, np.array(features))
-                print(f"Saved features to {features_save_path}")
+            # Save features
+            features_save_path = return_path("features", output_folder, video_name)
+            np.save(features_save_path, features)
+            print(f"Saved features to {features_save_path}")
 
         print("Generating ELAN file...")
         elan_save_path = return_path("elan", output_folder, video_name)

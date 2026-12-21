@@ -60,6 +60,8 @@ def test_process_folder(detectors, video_folder, tmp_path, name):
         predictions = pd.read_csv(inference / f"{video}_predictions.csv")
         assert len(predictions) == N_FRAMES
         assert predictions.prediction_available.any() == found_person
+        has_features = ~np.isnan(np.load(inference / f"{video}_features.npy")).all(axis=1)
+        assert has_features.tolist() == predictions.prediction_available.tolist()
         assert (inference / f"{video}_segments.csv").exists()
         assert results[video]["output_path"].exists()
     assert set(predictions.prediction) == {"NoGesture"}  # the video without a person

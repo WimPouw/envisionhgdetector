@@ -11,7 +11,7 @@ import pandas as pd
 from pathlib import Path
 from typing import List, Tuple
 
-from envisionhgdetector.utils import check_enough_frames, create_predictions, get_prediction, get_video_fps
+from envisionhgdetector.utils import check_enough_frames, create_features_per_frame, create_predictions, get_prediction, get_video_fps
 from envisionhgdetector.config_schema import CNN_B_Config
 from envisionhgdetector.state import Labels
 from .cnn_utils import build_cnn
@@ -101,11 +101,11 @@ class CNNGestureModel(ModelTemplate):
         self,
         video_path: str | Path,
         stride: int = 1
-    ) -> Tuple[pd.DataFrame, List[List[float]], List[float]]:
-        """Predict a video. stride is the step between windows."""
+    ) -> Tuple[pd.DataFrame, np.ndarray]:
+        """Return the predictions and features, with one row per video frame. stride is the step between windows."""
         fps = get_video_fps(video_path)
         frame_step = get_frame_step(fps, self.config.target_fps)
-        features, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
+        features, _, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             self.config.feature_set,
             frame_step=frame_step,
@@ -121,4 +121,4 @@ class CNNGestureModel(ModelTemplate):
         else:
             labels, probabilities = self._predict_frames(features, stride)
             predictions = create_predictions(n_frames, fps, frame_step, frame_indices, labels, probabilities)
-        return predictions, features, timestamps
+        return predictions, create_features_per_frame(features, frame_indices, n_frames, self.config.feature_set.width)

@@ -210,7 +210,7 @@ output_folder/
 1. **Prediction Data**
    - `video_name_predictions.csv` - Frame-by-frame predictions with confidence scores
    - `video_name_segments.csv` - Refined gesture segments after post-processing
-   - `video_name_features.npy` - Extracted feature arrays for further analysis
+   - `video_name_features.npy` - Extracted feature arrays for further analysis, with one row per video frame (`NaN` for frames without features)
 
 2. **Annotation Files**
    - `video_name_elan.eaf` - ELAN annotation file with time-aligned segments

@@ -42,11 +42,12 @@ class ModelTemplate(ABC):
     @abstractmethod
     def predict_video(
         self, video_path: str | Path, stride: int = 1
-    ) -> tuple[pd.DataFrame, Any, list[float]]:
-        """Return the predictions of a video, the features of the model, and their times in seconds.
+    ) -> tuple[pd.DataFrame, np.ndarray]:
+        """Return the predictions of a video and the features of the model.
 
         The predictions are made by ``utils.create_predictions``, so all models give the same columns
         and one row per video frame. The detector makes the segments and statistics from them.
+        The features are made by ``utils.create_features_per_frame``, also with one row per video frame.
 
         Raise an error if the video cannot be read or is too short. A video without
         enough frames that show a person is a normal result: every frame is NoGesture.

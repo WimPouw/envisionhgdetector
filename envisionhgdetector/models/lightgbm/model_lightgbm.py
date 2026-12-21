@@ -18,7 +18,7 @@ from collections import deque
 from tqdm import tqdm
 from envisionhgdetector.config_schema import LIGHTGBM_Config
 from envisionhgdetector.state import Labels
-from envisionhgdetector.utils import check_enough_frames, create_predictions, get_prediction, get_video_fps
+from envisionhgdetector.utils import check_enough_frames, create_features_per_frame, create_predictions, get_prediction, get_video_fps
 from .model_file import SavedModel, load_model
 from ..model_template import ModelTemplate
 from ...features.registry import get_feature_set
@@ -191,13 +191,13 @@ class LightGBMGestureModel(ModelTemplate):
         self,
         video_path: str | Path,
         stride: int = 1,
-    ) -> Tuple[pd.DataFrame, np.ndarray, List[float]]:
-        """Predict a video. stride skips frames, on top of target_fps."""
+    ) -> Tuple[pd.DataFrame, np.ndarray]:
+        """Return the predictions and features, with one row per video frame. stride skips frames, on top of target_fps."""
         if stride < 1:
             raise ValueError("stride must be at least 1.")
         fps = get_video_fps(video_path)
         frame_step = get_frame_step(fps, self.config.target_fps) * stride
-        landmarks_per_frame, timestamps, frame_indices, n_frames, n_sampled_frames = extract_video_features(
+        landmarks_per_frame, _, frame_indices, n_frames, n_sampled_frames = extract_video_features(
             video_path,
             LANDMARK_FRAMES,
             frame_step=frame_step,
@@ -208,7 +208,6 @@ class LightGBMGestureModel(ModelTemplate):
         check_enough_frames(n_sampled_frames, self.window_size)
 
         features, positions, labels, probabilities = self._predict_frames(np.array(landmarks_per_frame, dtype=np.float32))
-        predictions = create_predictions(
-            n_frames, fps, frame_step, [frame_indices[position] for position in positions], labels, probabilities
-        )
-        return predictions, features, [timestamps[position] for position in positions]
+        result_frames = [frame_indices[position] for position in positions]
+        predictions = create_predictions(n_frames, fps, frame_step, result_frames, labels, probabilities)
+        return predictions, create_features_per_frame(features, result_frames, n_frames, self.n_features)

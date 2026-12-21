@@ -1,10 +1,11 @@
 """From the results of a model to the table of predictions and the segments."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from envisionhgdetector.state import Labels
-from envisionhgdetector.utils import create_predictions, create_segments, postprocess_labels, postprocess_predictions
+from envisionhgdetector.utils import create_features_per_frame, create_predictions, create_segments, postprocess_labels, postprocess_predictions
 
 G, N = Labels.GESTURE, Labels.NOGESTURE
 
@@ -32,6 +33,27 @@ def test_one_row_per_video_frame():
     np.testing.assert_array_equal(table.gesture_confidence, [nan, nan, 0.75, 0.75, 0.25, 0.25, nan, nan])
     np.testing.assert_array_equal(table.no_gesture_confidence, [nan, nan, 0.25, 0.25, 0.75, 0.75, nan, nan])
     np.testing.assert_array_equal(table.confidence, [nan, nan, 0.75, 0.75, 0.75, 0.75, nan, nan])
+
+
+def test_features_have_one_row_per_video_frame():
+    # the first two frames and frame 4 have no features
+    features = create_features_per_frame([[2, 2], [3, 3], [5, 5]], frame_indices=[2, 3, 5], n_frames=6, n_features=2)
+    nan = np.nan
+    np.testing.assert_array_equal(features, [[nan, nan], [nan, nan], [2, 2], [3, 3], [nan, nan], [5, 5]])
+    assert np.isnan(create_features_per_frame([], [], n_frames=6, n_features=2)).all()  # no person in the video
+
+
+def test_clip_gets_the_features_of_its_own_frames(tmp_path):
+    from envisionhgdetector.analysis.segments import _cut_features
+
+    path = tmp_path / "kid_features.npy"
+    np.save(path, np.arange(10.0).reshape(-1, 1))  # the value is the frame number
+    segments = pd.DataFrame([{
+        "segment_idx": 1, "start_time": 0.7, "end_time": 0.9, "prediction": G, "start_frame_idx": 7, "end_frame_idx": 9,
+    }])
+    _cut_features(segments, path, tmp_path, "kid", None)
+    clip, = (tmp_path / "videos").rglob("*_features.npy")
+    assert np.load(clip).ravel().tolist() == [7, 8, 9]  # also up to the last frame of the video
 
 
 @pytest.mark.parametrize("before, after", [

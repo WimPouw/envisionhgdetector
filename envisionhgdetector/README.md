@@ -229,7 +229,7 @@ The combined detector:
 - Calculates the weighted mean of the two gesture probabilities. From `gesture_threshold`, a frame counts as a gesture. If only one model has a result for a frame, that result is used.
 - Joins short gaps, removes short gestures, and creates the combined segments.
 - Saves prediction and segment CSV files. `gesture_confidence` is the mean. The results of each model are saved too, ex: `cnn_b_gesture_confidence`, `cnn_b_prediction` and `cnn_b_raw_prediction`.
-- Saves model features when available.
+- Saves the features of each model.
 - Creates an ELAN annotation.
 
 Use `process_folder` for all videos in a folder and its subfolders. Your own configs and model files can be given per model, ex: `cnn_config_path` and `cnn_weights_path`. The thresholds are the same for both models and the combined result.
@@ -278,7 +278,7 @@ predictions, stats, segments, features, timestamps = detector.predict_video(
 )
 ```
 
-Use `model_type="lightgbm"` for LightGBM. `predict_video` does not save anything. Use `process_video` to save the results of one video, and `process_folder` for all videos in a folder and its subfolders. A failed video does not stop the others.
+Use `model_type="lightgbm"` for LightGBM. `features` has one row per video frame, like `predictions`, with `NaN` for frames without features. `predict_video` does not save anything. Use `process_video` to save the results of one video, and `process_folder` for all videos in a folder and its subfolders. A failed video does not stop the others.
 
 Your own thresholds and model files are optional:
 
@@ -364,7 +364,7 @@ distances, names, features = post.compute_gesture_kinematics_dtw()
 | --- | --- |
 | `example_predictions.csv` | Frame predictions, timestamps, and confidence values |
 | `example_segments.csv` | Detected gesture intervals |
-| `example_features.npy` | Extracted features, when available |
+| `example_features.npy` | Extracted features. One row per video frame, `NaN` for frames without features, ex: because no person was found |
 | `example_elan.eaf` | ELAN annotation |
 
 With `elan_only=True`, the detector writes the `.eaf` file without the prediction, segment and feature files. The combined detector uses the same main filenames. It writes the features per model (`example_cnn_features.npy`, `example_lightgbm_features.npy`), and also the segments of each model (`example_cnn_b_segments.csv`, `example_lightgbm_segments.csv`).

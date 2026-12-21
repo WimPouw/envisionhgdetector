@@ -334,6 +334,24 @@ def create_predictions(
         PredictionColumns.PREDICTION_AVAILABLE: available,
     })
 
+def create_features_per_frame(
+    features: Sequence[Sequence[float]], frame_indices: Sequence[int], n_frames: int, n_features: int
+) -> np.ndarray:
+    """Return the features with one row per video frame, so row 100 is frame 100.
+
+    Args:
+        features: One row per frame that has features
+        frame_indices: Positions in the video of these frames
+        n_frames: Number of frames of the video
+        n_features: Number of features per frame
+
+    A frame without features is NaN, ex: no person was found, or the model skipped the frame.
+    """
+    features_per_frame = np.full((n_frames, n_features), np.nan)
+    if len(features) > 0:
+        features_per_frame[frame_indices] = features
+    return features_per_frame
+
 def process_each_file(paths: Iterable[Path], process_file: Callable[[Path], Dict], output_folder: Path) -> Dict[Path, Dict]:
     """Call process_file for every file. A failed file does not stop the others.
 
