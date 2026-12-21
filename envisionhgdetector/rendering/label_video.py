@@ -81,7 +81,7 @@ def label_video(
 ):
     """Render a video using inference files under output_folder/videos/<video stem>/.
 
-    The video shows the label and a graph of the gesture probability. For results of
+    The video shows the label, the time and a graph of the gesture probability. For results of
     CombinedGestureDetector, the label is the combined one, and the graph has one line per model.
 
     Raises an error if the video or a file it needs is missing, or if rendering fails. The saved
@@ -235,6 +235,9 @@ def _render_labeled_video(
                 2
             )
             
+            # Add the time, to find this moment in the result files or in ELAN
+            cv2.putText(frame, f"Time: {output_time:.2f}s", (10, height - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+
             # Add moving window confidence graph if predictions are available
             if has_predictions:
                 frame = _draw_confidence_graph(
