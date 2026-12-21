@@ -1,5 +1,6 @@
 """Compute per-gesture kinematic features from world landmarks."""
 
+import warnings
 import numpy as np
 import pandas as pd
 from typing import List
@@ -128,9 +129,13 @@ def compute_kinematic_features(
         hold_peaks = np.array([])
         other_peaks = hand.peaks
         
-    hold_count, hold_time, hold_avg = calc_holds(
-        df, hold_peaks, other_peaks, fps, active_hand
-    )
+    try:
+        hold_count, hold_time, hold_avg = calc_holds(
+            df, hold_peaks, other_peaks, fps, active_hand
+        )
+    except Exception as e:  # NaN, because 0 would mean that the gesture has no holds
+        warnings.warn(f"No hold features for gesture {video_id}: {type(e).__name__}: {e}", UserWarning, stacklevel=2)
+        hold_count = hold_time = hold_avg = np.nan
     
     # Safe computation helpers
     def safe_mean(arr): return float(np.mean(arr)) if len(arr) > 0 else 0.0

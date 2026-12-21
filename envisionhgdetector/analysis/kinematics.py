@@ -160,107 +160,99 @@ def calculate_distance(positions, fps):
 
 def calc_holds(df, subslocs_L, subslocs_R, FPS, hand):
     """Calculate hold features with safety checks."""
-    try:
-        # Initialize with safe defaults
-        if not isinstance(subslocs_L, (list, np.ndarray)) or len(subslocs_L) == 0:
-            subslocs_L = np.array([0])
-        if not isinstance(subslocs_R, (list, np.ndarray)) or len(subslocs_R) == 0:
-            subslocs_R = np.array([0])
-            
-        # Calculate hold features with safety checks
-        _, RE_S = calculate_distance(df[JointNames.RIGHT_ELBOW], FPS)
-        GERix = find_movepauses(RE_S)
-        _, RH_S = calculate_distance(df[JointNames.RIGHT_WRIST], FPS)
-        GRix = find_movepauses(RH_S)
-        GFRix = GRix  # Default to hand if no finger data
+    # Initialize with safe defaults
+    if not isinstance(subslocs_L, (list, np.ndarray)) or len(subslocs_L) == 0:
+        subslocs_L = np.array([0])
+    if not isinstance(subslocs_R, (list, np.ndarray)) or len(subslocs_R) == 0:
+        subslocs_R = np.array([0])
 
-        # Initialize empty lists for holds
-        GR = []
-        GL = []
+    # Calculate hold features with safety checks
+    _, RE_S = calculate_distance(df[JointNames.RIGHT_ELBOW], FPS)
+    GERix = find_movepauses(RE_S)
+    _, RH_S = calculate_distance(df[JointNames.RIGHT_WRIST], FPS)
+    GRix = find_movepauses(RH_S)
+    GFRix = GRix  # Default to hand if no finger data
 
-        # Process right side holds
-        if isinstance(GERix, list) and isinstance(GRix, list):
-            for handhold in GRix:
-                for elbowhold in GERix:
-                    if handhold == elbowhold:
-                        GR.append(handhold)
+    # Initialize empty lists for holds
+    GR = []
+    GL = []
 
-        # Process left side
-        _, LE_S = calculate_distance(df[JointNames.LEFT_ELBOW], FPS)
-        GELix = find_movepauses(LE_S)
-        _, LH_S = calculate_distance(df[JointNames.LEFT_WRIST], FPS)
-        GLix = find_movepauses(LH_S)
-        GFLix = GLix  # Default to hand if no finger data
+    # Process right side holds
+    if isinstance(GERix, list) and isinstance(GRix, list):
+        for handhold in GRix:
+            for elbowhold in GERix:
+                if handhold == elbowhold:
+                    GR.append(handhold)
 
-        if isinstance(GELix, list) and isinstance(GLix, list):
-            for handhold in GLix:
-                for elbowhold in GELix:
-                    if handhold == elbowhold:
-                        GL.append(handhold)
+    # Process left side
+    _, LE_S = calculate_distance(df[JointNames.LEFT_ELBOW], FPS)
+    GELix = find_movepauses(LE_S)
+    _, LH_S = calculate_distance(df[JointNames.LEFT_WRIST], FPS)
+    GLix = find_movepauses(LH_S)
+    GFLix = GLix  # Default to hand if no finger data
 
-        # Initialize holds with safe defaults
-        hold_count = 0
-        hold_time = 0
-        hold_avg = 0
+    if isinstance(GELix, list) and isinstance(GLix, list):
+        for handhold in GLix:
+            for elbowhold in GELix:
+                if handhold == elbowhold:
+                    GL.append(handhold)
 
-        # Process holds based on hand selection
-        if ((hand == 'B' and GL and GR) or 
-            (hand == 'L' and GL) or 
-            (hand == 'R' and GR)):
+    # Initialize holds with safe defaults
+    hold_count = 0
+    hold_time = 0
+    hold_avg = 0
 
-            full_hold = []
-            if hand == 'B':
-                for left_hold in GL:
-                    for right_hold in GR:
-                        if left_hold == right_hold:
-                            full_hold.append(left_hold)
+    # Process holds based on hand selection
+    if ((hand == 'B' and GL and GR) or
+        (hand == 'L' and GL) or
+        (hand == 'R' and GR)):
+
+        full_hold = []
+        if hand == 'B':
+            for left_hold in GL:
+                for right_hold in GR:
+                    if left_hold == right_hold:
+                        full_hold.append(left_hold)
+        elif hand == 'L':
+            full_hold = GL
+        elif hand == 'R':
+            full_hold = GR
+
+        if full_hold:
+            # Cluster holds
+            hold_cluster = [[full_hold[0]]]
+            clustercount = 0
+            holdcount = 1
+
+            for idx in range(1, len(full_hold)):
+                if full_hold[idx] != hold_cluster[clustercount][holdcount - 1] + 1:
+                    clustercount += 1
+                    holdcount = 1
+                    hold_cluster.append([full_hold[idx]])
+                else:
+                    hold_cluster[clustercount].append(full_hold[idx])
+                    holdcount += 1
+
+            # Filter holds based on initial movement
+            if hand == 'B': # both hands
+                initial_move = min(np.concatenate((subslocs_L, subslocs_R)))
             elif hand == 'L':
-                full_hold = GL
-            elif hand == 'R':
-                full_hold = GR
+                initial_move = min(subslocs_L)
+            else:
+                initial_move = min(subslocs_R)
 
-            if full_hold:
-                # Cluster holds
-                hold_cluster = [[full_hold[0]]]
-                clustercount = 0
-                holdcount = 1
+            hold_cluster = [cluster for cluster in hold_cluster if cluster[0] >= initial_move]
 
-                for idx in range(1, len(full_hold)):
-                    if full_hold[idx] != hold_cluster[clustercount][holdcount - 1] + 1:
-                        clustercount += 1
-                        holdcount = 1
-                        hold_cluster.append([full_hold[idx]])
-                    else:
-                        hold_cluster[clustercount].append(full_hold[idx])
-                        holdcount += 1
+            # Calculate statistics
+            hold_durations = []
+            for cluster in hold_cluster:
+                if len(cluster) >= 3:
+                    hold_count += 1
+                    hold_time += len(cluster)
+                    hold_durations.append(len(cluster))
 
-                # Filter holds based on initial movement
-                try:
-                    if hand == 'B': # both hands
-                        initial_move = min(np.concatenate((subslocs_L, subslocs_R)))
-                    elif hand == 'L':
-                        initial_move = min(subslocs_L)
-                    else:
-                        initial_move = min(subslocs_R)
+            # Calculate final metrics with safety checks
+            hold_time = hold_time / FPS if FPS > 0 else 0
+            hold_avg = statistics.mean(hold_durations) if hold_durations else 0
 
-                    hold_cluster = [cluster for cluster in hold_cluster if cluster[0] >= initial_move]
-                except Exception:
-                    pass  # Keep all clusters if filtering fails
-
-                # Calculate statistics
-                hold_durations = []
-                for cluster in hold_cluster:
-                    if len(cluster) >= 3:
-                        hold_count += 1
-                        hold_time += len(cluster)
-                        hold_durations.append(len(cluster))
-
-                # Calculate final metrics with safety checks
-                hold_time = hold_time / FPS if FPS > 0 else 0
-                hold_avg = statistics.mean(hold_durations) if hold_durations else 0
-
-        return hold_count, hold_time, hold_avg
-
-    except Exception as e:
-        print(f"Error in calc_holds: {str(e)}")
-        return 0, 0, 0  # Return safe defaults if anything fails
+    return hold_count, hold_time, hold_avg
