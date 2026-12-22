@@ -98,11 +98,20 @@ def concatenate_inside(inside: List[Optional[np.ndarray]]) -> Optional[np.ndarra
 
 
 def _evaluate(trainer: Trainer, clips: Clips) -> Dict[str, Any]:
-    """Return the metrics on the windows that config.data.windows chooses."""
+    """Return the metrics on the windows that config.data.windows chooses, with the same names as before.
+
+    Also returns them for all windows, as all_<metric>, and, if every clip has an annotated time, for the
+    windows inside it, as annotated_<metric>. So runs with either choice can be compared on the same windows.
+    """
+    threshold = trainer.config.validation.eval_threshold
     is_gesture, probabilities, inside = trainer.predict(clips)
-    if trainer.config.data.windows == "annotated":
-        is_gesture, probabilities = is_gesture[inside], probabilities[inside]
-    return evaluate_windows(is_gesture, probabilities, trainer.config.validation.eval_threshold)
+    scores = {"all": evaluate_windows(is_gesture, probabilities, threshold)}
+    if inside is not None:
+        scores["annotated"] = evaluate_windows(is_gesture[inside], probabilities[inside], threshold)
+    results = dict(scores[trainer.config.data.windows])
+    for windows, metrics in scores.items():
+        results.update({f"{windows}_{key}": value for key, value in metrics.items()})
+    return results
 
 
 def _load_dataset(config: Config) -> Dict[str, Any]:

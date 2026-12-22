@@ -102,6 +102,9 @@ def test_cross_validation(setup, tmp_path):
     summary = train_cv(trainer_class, config, tmp_path, use_wandb=False)
     folds = [json.loads((tmp_path / f"fold_{i}" / "results.json").read_text()) for i in (1, 2)]
     assert summary["mean_roc_auc"] == pytest.approx(np.mean([fold["roc_auc"] for fold in folds]))
+    # windows: all, and the mock clips have an annotated time, so both scores are there
+    assert summary["mean_balanced_accuracy"] == summary["mean_all_balanced_accuracy"]
+    assert summary["mean_annotated_roc_auc"] != summary["mean_roc_auc"]
 
 
 def test_holdout(setup, tmp_path):
@@ -162,7 +165,9 @@ def test_annotated_windows(setup, mock_file, tmp_path):
                 assert annotated[clip_starts + deciding].all()
                 assert annotated.sum() - len(clip_starts) <= 2 * deciding  # only frames near the clip ends cannot decide
 
-    train_cv(trainer_class, config, tmp_path, use_wandb=False)  # runs with the chosen windows
+    summary = train_cv(trainer_class, config, tmp_path, use_wandb=False)  # runs with the chosen windows
+    assert summary["mean_balanced_accuracy"] == summary["mean_annotated_balanced_accuracy"]
+    assert summary["mean_all_roc_auc"] != summary["mean_roc_auc"]
 
 
 def test_annotated_windows_need_the_annotated_time(setup, tmp_path):
