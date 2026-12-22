@@ -62,6 +62,7 @@ def build_dataset(input_folder: Path, output_path: Path, n_workers: int) -> None
         dataset[f"{label}_n_landmarks"] = NUM_UPPER_BODY_LANDMARKS
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Saving dataset to {output_path}...")
     np.savez_compressed(output_path, **dataset)
     print(f"Saved {output_path}")
 
