@@ -149,6 +149,12 @@ python training/train.py --model lightgbm --mode sweep --config training/configs
 python training/train.py --model cnn_b --mode sweep --config training/configs/compare_features_cnn_b.yaml
 ```
 
+To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, both with `engineered_no_visibility`. It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
+
+```bash
+python training/train.py --model lightgbm --mode sweep --config training/configs/compare_windows_lightgbm.yaml
+```
+
 ## From sweep to released model
 
 1. **Search for settings.** The sweep optimises the balanced accuracy, averaged over the folds. The values to try are in the `sweep` section of the config.

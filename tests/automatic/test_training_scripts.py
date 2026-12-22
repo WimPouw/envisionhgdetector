@@ -116,3 +116,11 @@ def test_build_dataset_with_clips_info(clips_folder, tmp_path):
     (info / "SAGA_V1_clips_info.json").unlink()
     with pytest.raises(ValueError, match="not in the clips info"):
         build_dataset(clips_folder, tmp_path / "b.npz", n_workers=2, clips_info=info, padding=0.4)
+
+
+def test_compare_windows_config():
+    config = train.load_config("lightgbm", train.CONFIGS_DIR / "compare_windows_lightgbm.yaml", npz_path=None, quick=False)
+    assert config.sweep["parameters"]["data"]["parameters"]["windows"]["values"] == ["all", "annotated"]
+    for windows in ("all", "annotated"):
+        config.apply_sweep_values({"data": {"windows": windows}})
+        assert config.data.windows == windows
