@@ -149,10 +149,11 @@ python training/train.py --model lightgbm --mode sweep --config training/configs
 python training/train.py --model cnn_b --mode sweep --config training/configs/compare_features_cnn_b.yaml
 ```
 
-To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, both with `engineered_no_visibility`. It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
+To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, both with `engineered_no_visibility` (LightGBM) or `world_no_visibility` (CNN). It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
 
 ```bash
 python training/train.py --model lightgbm --mode sweep --config training/configs/compare_windows_lightgbm.yaml
+python training/train.py --model cnn_b --mode sweep --config training/configs/compare_windows_cnn_b.yaml
 ```
 
 ## From sweep to released model
