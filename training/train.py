@@ -10,6 +10,7 @@ Runs are logged to W&B, unless --no-wandb is given. Run quick_test.py first to s
 """
 
 import argparse
+import os
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -58,9 +59,11 @@ def run_sweep(args: argparse.Namespace, config_path: Path, run_name: str, output
     if sweep is None:
         raise ValueError(f"{config_path} has no sweep section.")
     sweep_id = wandb.sweep({**sweep, "name": run_name}, project=args.project)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["WANDB_DIR"] = str(output_dir)  # wandb.agent writes the settings of each run here, not in the current folder
 
     def run_trial():
-        with wandb.init() as run:
+        with wandb.init(dir=output_dir) as run:  # W&B writes its files in output_dir/wandb
             config = load_config(args.model, config_path, args.npz_path, args.quick)  # again, so no values of the previous run are left
             config.apply_sweep_values(dict(run.config))
             run.config.update(describe_run(config))
@@ -96,7 +99,8 @@ def main():
     config = load_config(args.model, config_path, args.npz_path, args.quick)
     if not args.no_wandb:
         import wandb
-        wandb.init(project=args.project, name=run_name, config=describe_run(config))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        wandb.init(project=args.project, name=run_name, config=describe_run(config), dir=output_dir)  # W&B writes its files in output_dir/wandb
 
     train = {"cv": train_cv, "holdout": train_holdout, "final": train_final}[args.mode]
     results = train(TRAINERS[args.model], config, output_dir, use_wandb=not args.no_wandb)
