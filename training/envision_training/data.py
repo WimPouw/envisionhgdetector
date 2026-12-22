@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -16,6 +17,15 @@ from envisionhgdetector.features.windowing import get_frame_step
 CORPORA = ("Ecolang", "GESRES", "Multisimo", "SAGA", "SAGAplus", "TedM3D", "ZHUBO")
 # All clips of these corpora show one person. They are always used for training, never for validation or testing
 ONE_PERSON_CORPORA = ("ZHUBO",)
+
+
+@dataclass
+class Clips:
+    """Clips per label, in the order of the dataset."""
+
+    frames: Dict[str, List[np.ndarray]]  # landmark frames of every clip
+    corpora: Dict[str, List[str]]  # corpus of every clip
+    annotated: Dict[str, List[Optional[np.ndarray]]]  # every clip: see get_annotated_frames
 
 
 class Person(NamedTuple):
@@ -42,8 +52,9 @@ def load_structured_dataset(config: DataConfig, target_fps: Optional[float]) -> 
         target_fps: features.target_fps of the config file
 
     Returns:
-        '<label>_landmarks' and '<label>_metadata' for every label: one array of shape (n_frames, 92)
-        and one dict per clip. The metadata is not changed, so fps is still that of the original clip.
+        '<label>_landmarks', '<label>_metadata' and '<label>_annotated' for every label: one array of
+        shape (n_frames, 92), one dict and one result of get_annotated_frames per clip. The metadata is
+        not changed, so fps is still that of the original clip.
     """
     npz_path = normalize_path(config.npz_path)
     print(f"Resolved path: {npz_path}")
@@ -60,17 +71,45 @@ def load_structured_dataset(config: DataConfig, target_fps: Optional[float]) -> 
             )
         for label in config.class_labels:
             metadata = list(data[f"{label}_metadata"])
-            videos = []
+            videos, annotated = [], []
             for index, (landmarks, meta) in enumerate(zip(data[f"{label}_landmarks"], metadata, strict=True)):
-                if target_fps is not None:
-                    if "fps" not in meta:
-                        raise ValueError(f"{label} clip {index} has no fps, which is needed for target_fps {target_fps}.")
-                    landmarks = landmarks[::get_frame_step(meta["fps"], target_fps)]
+                needs_fps = target_fps is not None or "annotated_start" in meta
+                if needs_fps and "fps" not in meta:
+                    raise ValueError(f"{label} clip {index} has no fps, which is needed for target_fps and the annotated time.")
+                frame_step = get_frame_step(meta["fps"], target_fps) if needs_fps else 1
+                landmarks = landmarks[::frame_step]
                 # TODO NaN becomes 0 here, but inference leaves out frames without a person
                 videos.append(np.nan_to_num(to_landmark_frames(landmarks), nan=0.0, posinf=0.0, neginf=0.0))
+                annotated.append(get_annotated_frames(meta, len(landmarks), frame_step))
             dataset[f"{label}_landmarks"] = videos
             dataset[f"{label}_metadata"] = metadata
+            dataset[f"{label}_annotated"] = annotated
     return dataset
+
+
+def get_annotated_frames(meta: Dict[str, Any], n_frames: int, frame_step: int) -> Optional[np.ndarray]:
+    """Return for every frame of a clip if it is inside the annotated time, or None if the clip has no annotated time.
+
+    Frame k (after skipping frames) is at k * frame_step / fps seconds from the first frame of the
+    clip. It is inside if annotated_start <= that time <= annotated_end. The fps of the metadata is
+    used, which some clips have rounded down (29.97 saved as 29, see POSSIBLE_BUGS.md item 9 in
+    corpus_creation_pipeline): for them, the time of a frame is too late by about 3%, so the
+    annotated time starts and ends about 1 frame per second too early.
+    """
+    if "annotated_start" not in meta:
+        return None
+    times = np.arange(n_frames) * frame_step / meta["fps"]
+    return (times >= meta["annotated_start"]) & (times <= meta["annotated_end"])
+
+
+def windows_inside(annotated: np.ndarray, window_length: int, stride: int, deciding_frame: int) -> np.ndarray:
+    """Return for every window of a clip if its deciding frame is inside the annotated time.
+
+    The windows start at frames 0, stride, 2 * stride, ..., as in create_windows and the feature
+    sets. deciding_frame is the position in the window of the frame that decides, e.g. window_length - 1.
+    """
+    starts = np.arange(0, len(annotated) - window_length + 1, stride)
+    return annotated[starts + deciding_frame]
 
 
 def get_person(meta: Dict[str, Any]) -> Person:
@@ -168,35 +207,32 @@ def extract_videos_for_speakers(
     speakers: Iterable[Person],
     labels: Tuple[str, ...],
     min_length: int,
-) -> Tuple[Dict[str, List[np.ndarray]], Dict[str, List[str]]]:
-    """Extract video data for a specific set of speakers.
+) -> Clips:
+    """Return the clips of some people.
 
     Args:
         dataset: Output of load_structured_dataset().
         speakers: People to include.
         labels: Class labels to include.
         min_length: Minimum video length (frames) to include.
-
-    Returns:
-        Tuple of (videos_dict, corpus_info_dict).
     """
     speaker_map = get_speaker_video_map(dataset, labels, min_length)
     speakers = set(speakers) & set(speaker_map)  # someone may have only clips that are too short
-    videos: Dict[str, List[np.ndarray]] = {}
-    corpus_info: Dict[str, List[str]] = {}
+    clips = Clips({}, {}, {})
     for label in labels:
         # in the order of the dataset, not of the speakers
         indices = sorted(idx for speaker in speakers for idx in speaker_map[speaker][label])
-        videos[label] = [dataset[f"{label}_landmarks"][idx] for idx in indices]
-        corpus_info[label] = [dataset[f"{label}_metadata"][idx]["corpus"] for idx in indices]
-    return videos, corpus_info
+        clips.frames[label] = [dataset[f"{label}_landmarks"][idx] for idx in indices]
+        clips.corpora[label] = [dataset[f"{label}_metadata"][idx]["corpus"] for idx in indices]
+        clips.annotated[label] = [dataset[f"{label}_annotated"][idx] for idx in indices]
+    return clips
 
 
 def extract_all_videos(
     dataset: Dict[str, Any],
     labels: Tuple[str, ...],
     min_length: int,
-) -> Tuple[Dict[str, List[np.ndarray]], Dict[str, List[str]]]:
+) -> Clips:
     """Extract ALL videos from dataset (no speaker split).
 
     Used for final model training on all data.

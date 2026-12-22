@@ -8,9 +8,11 @@ from envision_training.data import (
     create_speaker_folds,
     extract_all_videos,
     extract_videos_for_speakers,
+    get_annotated_frames,
     get_person,
     get_speaker_video_map,
     load_structured_dataset,
+    windows_inside,
 )
 from envision_training.evaluation import compute_fold_metrics
 from generate_mock_data import generate_mock_dataset
@@ -28,7 +30,7 @@ def mock_file(tmp_path_factory):
 
 
 def load(path, target_fps, labels=LABELS):
-    return load_structured_dataset(DataConfig(npz_path=str(path), class_labels=labels, min_video_length=25), target_fps)
+    return load_structured_dataset(DataConfig(npz_path=str(path), class_labels=labels, min_video_length=25, windows="all"), target_fps)
 
 
 def test_clips_have_the_frames_of_the_target_fps(mock_file):
@@ -107,15 +109,15 @@ def test_too_few_people():
 
 def test_extract_videos(mock_file):
     dataset = load(mock_file, 25)
-    videos, corpora = extract_all_videos(dataset, LABELS, min_length=50)
+    clips = extract_all_videos(dataset, LABELS, min_length=50)
     for label in LABELS:
         expected = [clip for clip in dataset[f"{label}_landmarks"] if len(clip) >= 50]
         assert 0 < len(expected) < len(dataset[f"{label}_landmarks"])
-        assert len(corpora[label]) == len(expected)
-        assert all(clip is other for clip, other in zip(videos[label], expected, strict=True))
+        assert len(clips.corpora[label]) == len(clips.annotated[label]) == len(expected)
+        assert all(clip is other for clip, other in zip(clips.frames[label], expected, strict=True))
 
-    videos, corpora = extract_videos_for_speakers(dataset, [Person("SAGA", "V1")], LABELS, min_length=1)
-    assert corpora == {"NoGesture": ["SAGA", "SAGAplus"], "Gesture": ["SAGA", "SAGAplus"]}
+    clips = extract_videos_for_speakers(dataset, [Person("SAGA", "V1")], LABELS, min_length=1)
+    assert clips.corpora == {"NoGesture": ["SAGA", "SAGAplus"], "Gesture": ["SAGA", "SAGAplus"]}
 
 
 def test_metrics_belong_to_the_right_class():
@@ -126,3 +128,15 @@ def test_metrics_belong_to_the_right_class():
     assert metrics["balanced_accuracy"] == 0.625
     assert metrics["NoGesture_to_Gesture"] == 0.25
     assert metrics["Gesture_to_NoGesture"] == 0.5
+
+
+def test_annotated_frames_and_windows():
+    meta = {"fps": 10, "annotated_start": 0.3, "annotated_end": 0.6}
+    assert get_annotated_frames({"fps": 10}, 10, 1) is None
+    annotated = get_annotated_frames(meta, 10, 1)
+    np.testing.assert_array_equal(np.flatnonzero(annotated), [3, 4, 5, 6])  # frame k is at k / fps seconds
+    np.testing.assert_array_equal(np.flatnonzero(get_annotated_frames(meta, 5, 2)), [2, 3])  # at 0.4 and 0.6 s
+    # windows of 3 frames start at 0, 2, 4, 6; deciding frame last (2) or middle (1)
+    np.testing.assert_array_equal(windows_inside(annotated, 3, 2, deciding_frame=2), [False, True, True, False])
+    np.testing.assert_array_equal(windows_inside(annotated, 3, 2, deciding_frame=1), [False, True, True, False])
+    np.testing.assert_array_equal(windows_inside(annotated, 3, 1, deciding_frame=1), [False, False, True, True, True, True, False, False])

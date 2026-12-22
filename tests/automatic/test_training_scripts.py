@@ -71,7 +71,7 @@ def clips_folder(tmp_path):
 def test_build_dataset(clips_folder, tmp_path):
     path = tmp_path / "dataset.npz"
     build_dataset(clips_folder, path, n_workers=2)
-    config = DataConfig(npz_path=str(path), class_labels=("NoGesture", "Gesture"), min_video_length=25)
+    config = DataConfig(npz_path=str(path), class_labels=("NoGesture", "Gesture"), min_video_length=25, windows="all")
     dataset = load_structured_dataset(config, target_fps=25)
     for label in config.class_labels:
         assert [clip.shape for clip in dataset[f"{label}_landmarks"]] == [(30, 92)] * 2

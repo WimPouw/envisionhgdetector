@@ -5,6 +5,7 @@ data:
   npz_path: data/world_landmarks_v1.npz  # made by build_dataset.py
   class_labels: [NoGesture, Gesture]
   min_video_length: 25
+  windows: all  # all: every window of a clip; annotated: only windows inside the annotated time
 
 features:
   set: engineered  # replaced by the values under sweep

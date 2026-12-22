@@ -6,6 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from envision_training.cnn_trainer import CNNTrainer, make_train_generator
+from envision_training.data import Clips, extract_all_videos, load_structured_dataset
 from envision_training.evaluation import evaluate_windows
 from envision_training.lgbm_trainer import LGBMTrainer
 from envision_training.trainer import train_cv, train_final, train_holdout
@@ -85,12 +86,13 @@ def test_same_seed_gives_the_same_model(setup, tmp_path, landmarks):
 def test_inference_gives_the_probabilities_of_training(setup, tmp_path, landmarks):
     trainer_class, config = setup
     trainer = trainer_class(config)
-    trainer.fit({"NoGesture": [landmarks], "Gesture": [landmarks + 1]}, {"NoGesture": ["a"], "Gesture": ["a"]}, None, 0, print)
+    clips = Clips({"NoGesture": [landmarks], "Gesture": [landmarks + 1]}, {"NoGesture": ["a"], "Gesture": ["a"]}, {"NoGesture": [None], "Gesture": [None]})
+    trainer.fit(clips, None, 0, print)
     trainer.save(tmp_path)
     config.to_yaml(tmp_path / DEFAULT_CONFIGS[trainer.model_name])
 
     window = landmarks[:config.features.window_length]  # one window, so one probability
-    _, expected = trainer.predict({"Gesture": [window]})
+    _, expected, _ = trainer.predict(Clips({"Gesture": [window]}, {"Gesture": ["a"]}, {"Gesture": [None]}))
     table = load_detector(trainer.model_name, tmp_path).predict_labels_from_landmarks(window, fps=25)
     assert table.gesture_confidence.iloc[-1] == pytest.approx(expected[0], rel=1e-5)
 
@@ -122,7 +124,8 @@ def test_batches_use_every_corpus_and_label_equally():
 
     videos = {"NoGesture": [clip(1)] * 50 + [clip(2)], "Gesture": [clip(3), clip(4), clip(5)]}
     corpora = {"NoGesture": ["big"] * 50 + ["small"], "Gesture": ["big", "small", "one label"]}
-    windows, is_gesture = next(make_train_generator(videos, corpora, batch_size=4000, window_length=25, seed=0))
+    starts = {label: [np.arange(6)] * len(clips) for label, clips in videos.items()}
+    windows, is_gesture = next(make_train_generator(videos, corpora, starts, batch_size=4000, window_length=25, seed=0))
     assert windows.shape == (4000, 25, 92)
     values = windows[:, 0, 0]
     np.testing.assert_array_equal(is_gesture[:, 0], values >= 3)
@@ -136,3 +139,40 @@ def test_threshold_and_roc_auc():
     assert metrics["Gesture_accuracy"] == 1  # a probability at the threshold counts as Gesture
     assert metrics["NoGesture_accuracy"] == 0.5
     assert metrics["roc_auc"] == 0.875
+
+
+def test_annotated_windows(setup, mock_file, tmp_path):
+    """With windows: annotated, training and validation use only windows whose deciding frame is inside the annotated time."""
+    trainer_class, config = setup
+    config.data = replace(config.data, windows="annotated")
+    trainer = trainer_class(config)
+    dataset = load_structured_dataset(config.data, config.features.target_fps)
+    clips = extract_all_videos(dataset, config.data.class_labels, config.data.min_video_length)
+    window_length, deciding = config.features.window_length, trainer.deciding_frame()
+    assert deciding == (window_length - 1 if trainer_class is LGBMTrainer else window_length // 2)
+
+    if trainer_class is LGBMTrainer:
+        features, y, inside = trainer._extract_features(clips)
+        chosen, chosen_y = trainer._chosen_features(clips, "test")
+        np.testing.assert_array_equal(chosen, features[np.concatenate(inside)])
+        assert 0 < len(chosen_y) < len(y)
+    else:
+        for label, starts in trainer._train_starts(clips).items():
+            for clip_starts, annotated in zip(starts, clips.annotated[label], strict=True):
+                assert annotated[clip_starts + deciding].all()
+                assert annotated.sum() - len(clip_starts) <= 2 * deciding  # only frames near the clip ends cannot decide
+
+    train_cv(trainer_class, config, tmp_path, use_wandb=False)  # runs with the chosen windows
+
+
+def test_annotated_windows_need_the_annotated_time(setup, tmp_path):
+    trainer_class, config = setup
+    path = tmp_path / "without_times.npz"
+    with np.load(config.data.npz_path, allow_pickle=True) as data:
+        dataset = {key: data[key] for key in data.files}
+    for key in ("Gesture_metadata", "NoGesture_metadata"):
+        dataset[key] = np.array([{k: v for k, v in meta.items() if not k.startswith("annotated")} for meta in dataset[key]], dtype=object)
+    np.savez(path, **dataset)
+    config.data = replace(config.data, npz_path=str(path), windows="annotated")
+    with pytest.raises(ValueError, match="--clips-info"):
+        train_final(trainer_class, config, tmp_path / "model", use_wandb=False)

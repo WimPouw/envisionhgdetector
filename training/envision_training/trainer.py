@@ -14,6 +14,7 @@ from envisionhgdetector.default_config import DEFAULT_CONFIGS
 from envisionhgdetector.state import Labels
 
 from .data import (
+    Clips,
     create_holdout_split,
     create_speaker_folds,
     extract_all_videos,
@@ -21,12 +22,12 @@ from .data import (
     get_speaker_video_map,
     load_structured_dataset,
     print_dataset_summary,
+    windows_inside,
 )
 from .evaluation import evaluate_windows
 from .reproducibility import get_run_info, set_seeds
 
 Config = CNNConfig | LGBMConfig
-Videos = Dict[str, List[np.ndarray]]  # landmark frames of every clip, per label
 Log = Callable[[Dict[str, Any]], None]  # receives values during training, e.g. {"train/loss": 0.5}
 
 
@@ -39,15 +40,28 @@ class Trainer(ABC):
         self.config = config
 
     @abstractmethod
-    def fit(self, videos: Videos, corpora: Dict[str, List[str]], val_videos: Optional[Videos], seed: int, log: Log) -> None:
-        """Train the model. corpora has the corpus of every clip in videos.
+    def fit(self, clips: Clips, val_clips: Optional[Clips], seed: int, log: Log) -> None:
+        """Train the model on the windows that config.data.windows chooses.
 
-        val_videos decide when to stop early. Without them, the model is trained to the end.
+        val_clips decide when to stop early, also with the windows that config.data.windows chooses.
+        Without them, the model is trained to the end.
         """
 
     @abstractmethod
-    def predict(self, videos: Videos) -> Tuple[np.ndarray, np.ndarray]:
-        """Return for every window if its clip is a gesture, and the gesture probability of the model."""
+    def predict(self, clips: Clips) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        """Return for all windows if its clip is a gesture, the gesture probability of the model, and
+        if the window is inside the annotated time (None if a clip has no annotated time)."""
+
+    @abstractmethod
+    def deciding_frame(self) -> int:
+        """Return the position in a window of the frame that the window's result is for."""
+
+    def windows_inside(self, annotated: List[Optional[np.ndarray]], stride: int) -> List[Optional[np.ndarray]]:
+        """Return for every clip which of its windows are inside the annotated time, see data.windows_inside."""
+        return [
+            None if clip is None else windows_inside(clip, self.config.features.window_length, stride, self.deciding_frame())
+            for clip in annotated
+        ]
 
     @abstractmethod
     def info(self) -> Dict[str, int]:
@@ -61,6 +75,35 @@ class Trainer(ABC):
 # ============================================================================
 # SHARED STEPS
 # ============================================================================
+
+def select_windows(inside: List[Optional[np.ndarray]], windows: str, what: str) -> Optional[np.ndarray]:
+    """Return which windows to use, as one value per window of all clips together, or None for all windows.
+
+    inside is the result of Trainer.windows_inside. windows is config.data.windows. Prints how many are used.
+    """
+    if windows == "all":
+        return None
+    mask = np.concatenate(inside)
+    n_without = sum(not clip.any() for clip in inside)
+    print(f"{what}: {mask.sum()} of {len(mask)} windows inside the annotated time, "
+          f"{n_without} of {len(inside)} clips have none")
+    return mask
+
+
+def concatenate_inside(inside: List[Optional[np.ndarray]]) -> Optional[np.ndarray]:
+    """Return the result of Trainer.windows_inside for all clips together, or None if a clip has no annotated time."""
+    if any(clip is None for clip in inside):
+        return None
+    return np.concatenate(inside)
+
+
+def _evaluate(trainer: Trainer, clips: Clips) -> Dict[str, Any]:
+    """Return the metrics on the windows that config.data.windows chooses."""
+    is_gesture, probabilities, inside = trainer.predict(clips)
+    if trainer.config.data.windows == "annotated":
+        is_gesture, probabilities = is_gesture[inside], probabilities[inside]
+    return evaluate_windows(is_gesture, probabilities, trainer.config.validation.eval_threshold)
+
 
 def _load_dataset(config: Config) -> Dict[str, Any]:
     """Load the clips and print how many are too short."""
@@ -76,6 +119,12 @@ def _load_dataset(config: Config) -> Dict[str, Any]:
         clips = dataset[f"{label}_landmarks"]
         n_short = sum(len(clip) < config.data.min_video_length for clip in clips)
         print(f"{label}: {n_short} of {len(clips)} clips left out, shorter than {config.data.min_video_length} frames")
+        n_unknown = sum(annotated is None for annotated in dataset[f"{label}_annotated"])
+        if config.data.windows == "annotated" and n_unknown:
+            raise ValueError(
+                f"windows is annotated, but {n_unknown} {label} clips have no annotated time. "
+                "Make the dataset with build_dataset.py --clips-info."
+            )
     return dataset
 
 
@@ -114,18 +163,17 @@ def train_cv(trainer_class: Type[Trainer], config: Config, output_dir: Path, use
 
     all_results = []
     for fold_idx, (train_speakers, val_speakers) in enumerate(folds):
-        videos, corpora = extract_videos_for_speakers(dataset, train_speakers, labels, min_length)
-        val_videos, _ = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
-        print_dataset_summary(videos, f"FOLD {fold_idx + 1} — TRAIN")
-        print_dataset_summary(val_videos, f"FOLD {fold_idx + 1} — VAL")
+        clips = extract_videos_for_speakers(dataset, train_speakers, labels, min_length)
+        val_clips = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
+        print_dataset_summary(clips.frames, f"FOLD {fold_idx + 1} — TRAIN")
+        print_dataset_summary(val_clips.frames, f"FOLD {fold_idx + 1} — VAL")
 
         trainer = trainer_class(config)
         trainer.fit(
-            videos, corpora, val_videos, seed=config.training.seed + fold_idx,
+            clips, val_clips, seed=config.training.seed + fold_idx,
             log=lambda values, fold=fold_idx: log({**values, "fold": fold}),
         )
-        metrics = evaluate_windows(*trainer.predict(val_videos), config.validation.eval_threshold)
-        results = {**metrics, **trainer.info()}
+        results = {**_evaluate(trainer, val_clips), **trainer.info()}
         log({**{f"val/{key}": value for key, value in results.items()}, "fold": fold_idx})
         _save(trainer, output_dir / f"fold_{fold_idx + 1}", results)
         all_results.append(results)
@@ -156,17 +204,17 @@ def train_holdout(trainer_class: Type[Trainer], config: Config, output_dir: Path
         {speaker: speaker_map[speaker] for speaker in train_speakers}, config.validation.early_stopping_ratio
     )
 
-    videos, corpora = extract_videos_for_speakers(dataset, fit_speakers, labels, min_length)
-    val_videos, _ = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
-    test_videos, _ = extract_videos_for_speakers(dataset, test_speakers, labels, min_length)
-    print_dataset_summary(videos, "HOLDOUT — TRAIN")
-    print_dataset_summary(val_videos, "HOLDOUT — EARLY STOPPING")
-    print_dataset_summary(test_videos, "HOLDOUT — TEST")
+    clips = extract_videos_for_speakers(dataset, fit_speakers, labels, min_length)
+    val_clips = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
+    test_clips = extract_videos_for_speakers(dataset, test_speakers, labels, min_length)
+    print_dataset_summary(clips.frames, "HOLDOUT — TRAIN")
+    print_dataset_summary(val_clips.frames, "HOLDOUT — EARLY STOPPING")
+    print_dataset_summary(test_clips.frames, "HOLDOUT — TEST")
 
     trainer = trainer_class(config)
-    trainer.fit(videos, corpora, val_videos, seed=config.training.seed, log=log)
+    trainer.fit(clips, val_clips, seed=config.training.seed, log=log)
     results = {
-        **evaluate_windows(*trainer.predict(test_videos), config.validation.eval_threshold),
+        **_evaluate(trainer, test_clips),
         **trainer.info(),
         "n_train_speakers": len(train_speakers),
         "n_test_speakers": len(test_speakers),
@@ -180,12 +228,12 @@ def train_final(trainer_class: Type[Trainer], config: Config, output_dir: Path, 
     """Train on all clips, without validation and early stopping. This is the model to use for inference."""
     set_seeds(config.training.seed)
     dataset = _load_dataset(config)
-    videos, corpora = extract_all_videos(dataset, config.data.class_labels, config.data.min_video_length)
-    print_dataset_summary(videos, "FINAL TRAINING — ALL DATA")
+    clips = extract_all_videos(dataset, config.data.class_labels, config.data.min_video_length)
+    print_dataset_summary(clips.frames, "FINAL TRAINING — ALL DATA")
 
     trainer = trainer_class(config)
     start_time = time.time()
-    trainer.fit(videos, corpora, None, seed=config.training.seed, log=_get_log(use_wandb))
+    trainer.fit(clips, None, seed=config.training.seed, log=_get_log(use_wandb))
     _save(trainer, output_dir, {**trainer.info(), "training_time_seconds": time.time() - start_time})
 
     if use_wandb:

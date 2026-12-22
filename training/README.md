@@ -129,6 +129,17 @@ Other options:
 | `--project` | W&B project. Default: `envisionhg-cnn` or `envisionhg-lgbm` |
 | `--sweep-count` | Number of sweep runs. Default: 50 |
 
+### Windows inside the annotated time
+
+Every window of a clip gets the label of the clip, also the windows in the padding before and after the gesture. `windows` in the `data` section of the config chooses the windows to use:
+
+- `all`: every window of the clip. The shipped models were trained like this.
+- `annotated`: only windows whose deciding frame is inside the annotated time: for LightGBM the last frame (at inference, a window's result goes to its last frame), for the CNN the middle frame. The rest of the window can be in the padding. This needs a dataset made with `--clips-info`, see [Data](#data).
+
+The choice is used for training, for early stopping and for the reported metrics, for Gesture and NoGesture clips alike. The run prints how many windows are chosen, and how many clips have none.
+
+Note: the time of a frame comes from the `fps` of the clip. Videos of 29.97 and 23.976 fps have it saved as 29 and 23 (Ecolang, GESRES and some TedM3D videos), so for their clips the annotated time starts and ends about 1 frame per second of clip too early.
+
 ## Compare feature sets
 
 To see which input works best, for example with or without the visibility scores, run a sweep with the file for the model. It uses the settings of the shipped model, and trains one cross-validation per feature set:

@@ -13,7 +13,8 @@ from envisionhgdetector.features.registry import get_feature_set
 from envisionhgdetector.models.lightgbm.model_file import save_model
 from envisionhgdetector.state import Labels, ModelNames
 
-from .trainer import Log, Trainer, Videos
+from .data import Clips
+from .trainer import Log, Trainer, concatenate_inside, select_windows
 
 
 def _compute_class_weights(
@@ -44,33 +45,43 @@ class LGBMTrainer(Trainer):
         self.scaler = StandardScaler()
         self.model: Optional[lgb.Booster] = None
 
-    def _extract_features(self, videos: Videos) -> Tuple[np.ndarray, np.ndarray]:
-        """Return the features of every window, and the label of its clip as a number."""
-        features, labels = [], []
-        for label, label_videos in videos.items():
-            for video in label_videos:
-                features.append(self.feature_set.extract(
-                    video, self.config.features.window_length, self.config.training.window_stride
-                ))
-                labels.extend([label] * len(features[-1]))
-        return np.concatenate(features), self.label_encoder.transform(labels)
+    def deciding_frame(self) -> int:
+        """The last frame, as at inference, which gives the result of a window to its last frame."""
+        return self.config.features.window_length - 1
 
-    def fit(self, videos: Videos, corpora: Dict[str, List[str]], val_videos: Optional[Videos], seed: int, log: Log) -> None:
-        """Train the model. LightGBM uses every window, so corpora and seed have no effect."""
-        features, y = self._extract_features(videos)
+    def _extract_features(self, clips: Clips) -> Tuple[np.ndarray, np.ndarray, List[Optional[np.ndarray]]]:
+        """Return the features of every window, the label of its clip as a number, and Trainer.windows_inside."""
+        stride = self.config.training.window_stride
+        features, labels = [], []
+        for label, label_videos in clips.frames.items():
+            for video in label_videos:
+                features.append(self.feature_set.extract(video, self.config.features.window_length, stride))
+                labels.extend([label] * len(features[-1]))
+        inside = [clip for label in clips.frames for clip in self.windows_inside(clips.annotated[label], stride)]
+        return np.concatenate(features), self.label_encoder.transform(labels), inside
+
+    def _chosen_features(self, clips: Clips, what: str) -> Tuple[np.ndarray, np.ndarray]:
+        """Return the features and labels of the windows that config.data.windows chooses."""
+        features, y, inside = self._extract_features(clips)
+        chosen = select_windows(inside, self.config.data.windows, what)
+        return (features, y) if chosen is None else (features[chosen], y[chosen])
+
+    def fit(self, clips: Clips, val_clips: Optional[Clips], seed: int, log: Log) -> None:
+        """Train the model. LightGBM uses all chosen windows, so the corpora and seed have no effect."""
+        features, y = self._chosen_features(clips, "Training")
         features = self.scaler.fit_transform(features)
         class_weights = _compute_class_weights(y, self.config.model.class_weight_power)
         train_data = lgb.Dataset(features, label=y, weight=np.array([class_weights[label] for label in y]))
 
         valid_sets, valid_names = [train_data], ["train"]
         callbacks = [lgb.log_evaluation(period=50)]
-        if val_videos is None:
+        if val_clips is None:
             callbacks.append(lambda env: log({
                 "iteration": env.iteration,
                 **{f"train/{metric}": value for _, metric, value, _ in env.evaluation_result_list},
             }))
         else:
-            val_features, val_y = self._extract_features(val_videos)
+            val_features, val_y = self._chosen_features(val_clips, "Early stopping")
             valid_sets.append(lgb.Dataset(self.scaler.transform(val_features), label=val_y, reference=train_data))
             valid_names.append("val")
             if self.config.training.early_stopping_rounds is not None:
@@ -85,10 +96,10 @@ class LGBMTrainer(Trainer):
             callbacks=callbacks,
         )
 
-    def predict(self, videos: Videos) -> Tuple[np.ndarray, np.ndarray]:
-        features, y = self._extract_features(videos)
+    def predict(self, clips: Clips) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        features, y, inside = self._extract_features(clips)
         gesture = list(self.label_encoder.classes_).index(Labels.GESTURE)
-        return y == gesture, self.model.predict(self.scaler.transform(features))[:, gesture]
+        return y == gesture, self.model.predict(self.scaler.transform(features))[:, gesture], concatenate_inside(inside)
 
     def info(self) -> Dict[str, int]:
         return {"n_trees": self.model.num_trees()}

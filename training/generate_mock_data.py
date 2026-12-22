@@ -36,7 +36,7 @@ def generate_mock_dataset(output_path: Path, n_videos: int = 40) -> None:
 
     Structure per label:
         {label}_landmarks: object array with one float32 array of shape (n_frames, 33, 4) per clip
-        {label}_metadata: object array with one dict per clip
+        {label}_metadata: object array with one dict per clip, with the annotated time
     """
     rng = np.random.default_rng(42)
     data = {}
@@ -59,7 +59,10 @@ def generate_mock_dataset(output_path: Path, n_videos: int = 40) -> None:
 
             corpus = list(CORPORA)[i % len(CORPORA)]
             fps, speaker_name = CORPORA[corpus]
+            padding = min(1.0, n_frames / fps / 3)  # as build_dataset.py --clips-info: up to 1 s before and after
             metadata[i] = {
+                "annotated_start": padding,
+                "annotated_end": n_frames / fps - padding,
                 "video_name": f"{corpus}_video_{label}_{i}",
                 "corpus": corpus,
                 "speaker": speaker_name.format(i // len(CORPORA) + 1),

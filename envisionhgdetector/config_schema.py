@@ -104,6 +104,9 @@ class _ConfigFile:
             setattr(self, name, _build_section(type(section), updated, f"Section '{name}' in the sweep"))
 
 
+WINDOW_CHOICES = ("all", "annotated")  # see DataConfig.windows
+
+
 @dataclass
 class DataConfig:
     """The training data."""
@@ -111,6 +114,14 @@ class DataConfig:
     npz_path: str
     class_labels: Tuple[str, ...]
     min_video_length: int  # shorter clips are left out; in frames, after skipping frames for target_fps
+    # Training windows: all windows of a clip, or only those whose deciding frame (LightGBM: the last,
+    # CNN: the middle) is inside the annotated time, without the padding. annotated needs a dataset
+    # made with build_dataset.py --clips-info
+    windows: str
+
+    def __post_init__(self):
+        if self.windows not in WINDOW_CHOICES:
+            raise ValueError(f"windows must be one of {WINDOW_CHOICES}, got {self.windows!r}.")
 
 
 @dataclass
