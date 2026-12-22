@@ -4,6 +4,47 @@ Scripts to train the gesture models of `envisionhgdetector`. They are not part o
 
 Run all commands from the repository folder.
 
+## Step by step
+
+1. **Set up** the environment and W&B ([Setup](#setup)).
+2. **Test the code** on random data, without a dataset or W&B:
+   ```bash
+   python training/quick_test.py
+   ```
+3. **Build the dataset** from the clip files ([Data](#data)). The input folder looks like this:
+   ```text
+   INPUT_FOLDER/
+   ├── Gesture/      one .npz file per clip
+   └── NoGesture/
+   ```
+   ```bash
+   python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
+   ```
+4. **Test on the real dataset and W&B** with a very short run (2 folds), logged to a separate W&B project `test`. Check that the run appears on wandb.ai with its metrics:
+   ```bash
+   python training/train.py --model lightgbm --mode cv --quick --project test --npz-path data/world_landmarks_v2.npz
+   ```
+5. **Test a sweep** the same way. It should start a sweep in the project `test` and finish one short run per feature set:
+   ```bash
+   python training/train.py --model lightgbm --mode sweep --config training/configs/compare_features_lightgbm.yaml --quick --project test --npz-path data/world_landmarks_v2.npz
+   ```
+6. **Compare the feature sets** ([Compare feature sets](#compare-feature-sets)). Each command runs one cross-validation per feature set: 3 for LightGBM, 2 for the CNN.
+   ```bash
+   OMP_NUM_THREADS=8 python training/train.py --model lightgbm --mode sweep \
+     --config training/configs/compare_features_lightgbm.yaml \
+     --npz-path data/world_landmarks_v2.npz \
+     --output-dir output/compare_features_lightgbm
+   python training/train.py --model cnn_b --mode sweep \
+     --config training/configs/compare_features_cnn_b.yaml \
+     --npz-path data/world_landmarks_v2.npz \
+     --output-dir output/compare_features_cnn_b
+   ```
+   - LightGBM uses all processor cores unless `OMP_NUM_THREADS` limits them. Choose a number that leaves room for others on a shared computer.
+   - Every run of a sweep gets its own folder inside `--output-dir`, named after its W&B run id. A separate folder per sweep keeps the results of different sweeps apart.
+7. **Search for the best settings.** Put the best feature set in `features: set:` of the model's config file, then run the sweep, test the settings on other people and train the final model ([From sweep to released model](#from-sweep-to-released-model)).
+
+Add your own runs as you like: copy a config file, change it, and give it with `--config`.
+
 ## Setup
 
 Create the [development environment](../DEVELOPMENT.md#setup), then install W&B, which logs the training runs:
@@ -14,6 +55,13 @@ wandb login
 ```
 
 Without a W&B account, add `--no-wandb` to the training commands. Only sweeps need W&B.
+
+W&B keeps a local copy of every run in the folder `wandb` inside `--output-dir`. It also uses a cache (`~/.cache/wandb`) and a folder for files to upload (`~/.local/share/wandb`). To keep those off a small drive:
+
+```bash
+export WANDB_CACHE_DIR=/big/drive/wandb_cache
+export WANDB_DATA_DIR=/big/drive/wandb_data
+```
 
 ### Quick test
 
