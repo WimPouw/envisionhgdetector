@@ -86,6 +86,14 @@ python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
 - `world_body_landmarks`: the MediaPipe pose world landmarks, with shape (frames, 33, 4)
 - `video_name`, `corpus`, `speaker`, `clip_id`, `category`, `subtype`, `fps`, `frame_width`, `frame_height`
 
+To give every clip its annotated time, without the padding of the clips, add the folder with the clips info files of `corpus_creation_pipeline`. Older clips info files have no `padded_start`. For their clips the padding is estimated with `--padding`, the padding the pipeline used (`padding` in its config, 1 second by default). The script prints the names of these files, and the clips get `padding_estimated: True` in their metadata. The annotated time is counted from the start of the clip, which the pipeline's rule gives exactly, so only the check of the clip length below is left out for these clips:
+
+```bash
+python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz --clips-info CLIPS_INFO_FOLDER --padding 1.0
+```
+
+The script prints how well the length of the clips fits the clips info, and warns about clips that end before their annotated time.
+
 Good to know:
 
 - Use a new version number when the clips change. An existing file is never overwritten.

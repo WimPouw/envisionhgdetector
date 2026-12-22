@@ -88,3 +88,31 @@ def test_build_dataset_errors(clips_folder, tmp_path):
     (clips_folder / "Move").mkdir()
     with pytest.raises(ValueError, match="Move"):
         build_dataset(clips_folder, tmp_path / "b.npz", n_workers=2)
+
+
+def test_build_dataset_with_clips_info(clips_folder, tmp_path):
+    """V0 has the current clips info format, V1 the older one without padded_start."""
+    info = clips_folder / "ClipsInfo"  # next to the label folders, as in the split folder of the pipeline
+    info.mkdir()
+    for video, clip in (
+        ("V0", {"start": 10.2, "end": 10.4, "padded_start": 9.8, "padded_end": 10.8, "video_duration": 60.0}),
+        ("V1", {"start": 0.3, "end": 0.5}),
+    ):
+        entries = [{"id": 0, "label": label, "type": "x", **clip} for label in ("Gesture", "NoGesture")]
+        (info / f"SAGA_{video}_clips_info.json").write_text(json.dumps(entries))
+
+    with pytest.raises(ValueError, match="ClipsInfo"):  # without --clips-info it is an unknown label folder
+        build_dataset(clips_folder, tmp_path / "c.npz", n_workers=2)
+    with pytest.raises(ValueError, match="--padding"):
+        build_dataset(clips_folder, tmp_path / "a.npz", n_workers=2, clips_info=info)
+    path = tmp_path / "dataset.npz"
+    build_dataset(clips_folder, path, n_workers=2, clips_info=info, padding=0.4)
+    with np.load(path, allow_pickle=True) as data:
+        for label in ("Gesture", "NoGesture"):
+            times = [(meta["annotated_start"], meta["annotated_end"]) for meta in data[f"{label}_metadata"]]
+            assert times == [pytest.approx((0.4, 0.6)), pytest.approx((0.3, 0.5))]  # V1: the video starts 0.3 s before the gesture
+            assert [meta["padding_estimated"] for meta in data[f"{label}_metadata"]] == [False, True]
+
+    (info / "SAGA_V1_clips_info.json").unlink()
+    with pytest.raises(ValueError, match="not in the clips info"):
+        build_dataset(clips_folder, tmp_path / "b.npz", n_workers=2, clips_info=info, padding=0.4)
