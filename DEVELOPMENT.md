@@ -51,9 +51,11 @@ python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU')
 ## Tests
 
 ```bash
-pip install -r training/requirements.txt
+pip install -r requirements-dev.txt -r training/requirements.txt
 pytest
 ```
+
+`requirements-dev.txt` has the tools for changing the code (`pytest`, `black`); `training/requirements.txt` has what training adds. Neither installs TensorFlow again, so they work with the GPU setup too.
 
 The tests in `tests/automatic` run on the CPU and need no data of your own. `tests/manual` has scripts that need your own videos or a webcam.
 

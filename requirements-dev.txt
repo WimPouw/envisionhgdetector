@@ -1,0 +1,3 @@
+# Tools for changing the code, on top of the requirements of envisionhgdetector (pip install -e .)
+pytest>=7.0.0
+black>=22.0.0
