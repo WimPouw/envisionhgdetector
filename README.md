@@ -1,7 +1,8 @@
 # EnvisionHGDetector: Co-speech Hand Gesture Detection Python Package
 A Python package for detecting and classifying hand gestures using MediaPipe Holistic and deep learning.
 
-<div align="center">Wim Pouw (w.pouw@tilburguniversity.edu), Sharjeel Ahmed Shaikh (shaikh1@uni-potsdam.de), Bosco Yung, James Trujillo, Antonio Rueda-Toicen, Gerard de Melo, Babajide Owoyele (babajide.owoyele@hpi.de)</div>
+<div align="center">Wim Pouw* (w.pouw@tilburguniversity.edu), Sharjeel Ahmed Shaikh* (shaikh1@uni-potsdam.de), James Trujillo, Bosco Yung, Antonio Rueda-Toicen, Gerard de Melo, Babajide Owoyele (babajide.owoyele@hpi.de)</div>
+<div align="center">* Equal contribution.</div>
 
 <div align="center">
 <img src="images/ex.gif" alt="Hand Gesture Detection Demo">

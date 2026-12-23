@@ -12,8 +12,8 @@ with open('README.md', 'r', encoding='utf-8') as f:
 setup(
     name="envisionhgdetector",
     version="3.0.8",
-    author="Wim Pouw, Sharjeel Ahmed Shaikh, James Trujillo, Bosco Yung,  Antonio Rueda-Toicen, Gerard de Melo, Babajide Owoyele",
-    author_email="w.pouw@tilburguniversity.edu",
+    author="Wim Pouw, Sharjeel Ahmed Shaikh, James Trujillo, Bosco Yung, Antonio Rueda-Toicen, Gerard de Melo, Babajide Owoyele",
+    author_email="w.pouw@tilburguniversity.edu, shaikh1@uni-potsdam.de",
     description="Hand gesture detection using MediaPipe and CNN, kinematic analysis, and visualization.",
     long_description=long_description,
     long_description_content_type="text/markdown",
