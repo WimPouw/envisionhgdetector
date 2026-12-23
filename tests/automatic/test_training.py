@@ -105,6 +105,11 @@ def test_cross_validation(setup, tmp_path):
     # windows: all, and the mock clips have an annotated time, so both scores are there
     assert summary["mean_balanced_accuracy"] == summary["mean_all_balanced_accuracy"]
     assert summary["mean_annotated_roc_auc"] != summary["mean_roc_auc"]
+    # A score per corpus; ZHUBO is one person, so it is never validated
+    for corpus in ("SAGA", "SAGAplus", "Multisimo", "Ecolang"):
+        assert summary[f"corpus_{corpus}_n_folds"] >= 1
+        assert 0 <= summary[f"mean_corpus_{corpus}_annotated_balanced_accuracy"] <= 1
+    assert not any("ZHUBO" in key for key in summary)
 
 
 def test_holdout(setup, tmp_path):

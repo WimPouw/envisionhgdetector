@@ -97,20 +97,47 @@ def concatenate_inside(inside: List[Optional[np.ndarray]]) -> Optional[np.ndarra
     return np.concatenate(inside)
 
 
+def _scores(trainer: Trainer, clips: Clips) -> Dict[str, Dict[str, Any]]:
+    """Return the metrics on all windows and, if every clip has an annotated time, on the windows inside it."""
+    threshold = trainer.config.validation.eval_threshold
+    is_gesture, probabilities, inside = trainer.predict(clips)
+    scores = {"all": evaluate_windows(is_gesture, probabilities, threshold)}
+    if inside is not None and len(set(is_gesture[inside])) == 2:  # roc_auc needs both labels
+        scores["annotated"] = evaluate_windows(is_gesture[inside], probabilities[inside], threshold)
+    return scores
+
+
+def corpus_clips(clips: Clips, corpus: str) -> Clips:
+    """Return the clips of one corpus."""
+    keep = {label: [name == corpus for name in names] for label, names in clips.corpora.items()}
+
+    def pick(values: Dict[str, list]) -> Dict[str, list]:
+        return {label: [value for value, kept in zip(clip_values, keep[label]) if kept]
+                for label, clip_values in values.items()}
+
+    return Clips(pick(clips.frames), pick(clips.corpora), pick(clips.annotated))
+
+
 def _evaluate(trainer: Trainer, clips: Clips) -> Dict[str, Any]:
     """Return the metrics on the windows that config.data.windows chooses, with the same names as before.
 
     Also returns them for all windows, as all_<metric>, and, if every clip has an annotated time, for the
     windows inside it, as annotated_<metric>. So runs with either choice can be compared on the same windows.
+    The same for the clips of every corpus, as corpus_<corpus>_all_<metric> and corpus_<corpus>_annotated_<metric>,
+    with their number as corpus_<corpus>_n_clips. A corpus whose clips have only one label is left out.
     """
-    threshold = trainer.config.validation.eval_threshold
-    is_gesture, probabilities, inside = trainer.predict(clips)
-    scores = {"all": evaluate_windows(is_gesture, probabilities, threshold)}
-    if inside is not None:
-        scores["annotated"] = evaluate_windows(is_gesture[inside], probabilities[inside], threshold)
+    scores = _scores(trainer, clips)
     results = dict(scores[trainer.config.data.windows])
     for windows, metrics in scores.items():
         results.update({f"{windows}_{key}": value for key, value in metrics.items()})
+    for corpus in sorted(set().union(*clips.corpora.values())):
+        one_corpus = corpus_clips(clips, corpus)
+        if not all(one_corpus.frames.values()):
+            print(f"{corpus}: no score, its clips have only one label")
+            continue
+        results[f"corpus_{corpus}_n_clips"] = sum(len(frames) for frames in one_corpus.frames.values())
+        for windows, metrics in _scores(trainer, one_corpus).items():
+            results.update({f"corpus_{corpus}_{windows}_{key}": value for key, value in metrics.items()})
     return results
 
 
@@ -187,11 +214,14 @@ def train_cv(trainer_class: Type[Trainer], config: Config, output_dir: Path, use
         _save(trainer, output_dir / f"fold_{fold_idx + 1}", results)
         all_results.append(results)
 
+    # A corpus can be missing from the validation part of a fold: its metrics are the mean of the other folds
     summary = {}
-    for key in all_results[0]:
-        values = [results[key] for results in all_results]
+    for key in dict.fromkeys(key for results in all_results for key in results):
+        values = [results[key] for results in all_results if key in results]
         summary[f"mean_{key}"] = float(np.mean(values))
         summary[f"std_{key}"] = float(np.std(values))
+        if key.startswith("corpus_") and key.endswith("_n_clips"):
+            summary[key.removesuffix("n_clips") + "n_folds"] = len(values)
     log(summary)
     _save_results(output_dir, summary)
     return summary

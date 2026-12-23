@@ -206,6 +206,8 @@ The metrics count windows, not clips or gestures:
 
 The metrics without a prefix use the windows that `windows` in the config chooses, see [Windows inside the annotated time](#windows-inside-the-annotated-time). The same metrics are also given for all windows, with the prefix `all_` (for example `all_balanced_accuracy`), and, if every clip has an annotated time, for the windows inside it, with the prefix `annotated_`. To compare a run with `all` and a run with `annotated`, use the same prefix in both, for example `mean_annotated_balanced_accuracy`.
 
+The same metrics are given for the clips of every corpus, for example `corpus_SAGA_annotated_balanced_accuracy`, with the number of clips as `corpus_SAGA_n_clips`. A corpus has no score in a fold where none of its people are in the validation part, or where its clips have only one label. The summary then averages over the other folds, and `corpus_SAGA_n_folds` says over how many. ZHUBO shows one person, so it is only used for training and has no score.
+
 ## How people are split
 
 A person is never in both the training and the validation or test part. Some corpora have one person under several names, for example `V9` in SAGA and `V9K2` in SAGAplus. `get_person` in [data.py](envision_training/data.py) has these rules.
