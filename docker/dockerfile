@@ -5,11 +5,8 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # All paths are relative to build context (parent directory)
-COPY requirements_new_2.txt requirements.txt
-RUN pip install --upgrade pip 
-
-# remove windows specific package
-RUN sed -i '/tensorflow-intel/d' requirements.txt \
+COPY requirements.txt requirements.txt
+RUN pip install --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt
 
 # we need to copy all files main.py needed - docker container is isolated
