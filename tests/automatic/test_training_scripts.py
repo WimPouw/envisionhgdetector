@@ -56,7 +56,7 @@ def test_config_of_the_best_run(name, tmp_path):
 
 @pytest.fixture
 def clips_folder(tmp_path):
-    """One npz file per clip, as made from the clips of corpus_creation_pipeline."""
+    """One npz file per clip, as made from the clips of data_preparation/."""
     for label in ("Gesture", "NoGesture"):
         (tmp_path / "clips" / label).mkdir(parents=True)
         for i in range(2):

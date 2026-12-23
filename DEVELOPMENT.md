@@ -1,6 +1,6 @@
 # Development guide
 
-For people who change the code. To use the package, see the [usage guide](envisionhgdetector/README.md). To train models, see the [training guide](training/README.md).
+For people who change the code. To use the package, see the [usage guide](envisionhgdetector/README.md). To make the training clips from the corpora, see the [data preparation guide](data_preparation/README.md). To train models, see the [training guide](training/README.md).
 
 ## Setup
 
@@ -68,7 +68,15 @@ The tests in `tests/automatic` run on the CPU and need no data of your own. `tes
 | `envisionhgdetector/default_config.py` | Which config and weights belong to which model |
 | `envisionhgdetector/pre_built_models/` | The shipped models with their configs |
 | `envisionhgdetector/analysis/`, `rendering/`, `dashboard/` | Kinematic analysis, labelled videos, dashboard |
+| `data_preparation/` | The corpus creation pipeline: cuts Gesture and NoGesture clips from the corpora, with the clips info files, and the train/test split. Its own requirements. Not part of the published package |
 | `training/` | Training scripts. Not part of the published package |
+
+### From corpora to a model
+
+1. `data_preparation/` cuts the clips from the corpora and writes a clips info file per video, with the annotated and the padded time of every clip.
+2. `training/build_dataset.py` runs MediaPipe on the clips and makes one dataset `.npz`; with `--clips-info` it adds the annotated time.
+3. `training/train.py` trains and evaluates a model on it. Its holdout split (`greedy_split_speakers` in `training/envision_training/data.py`) is copied from `data_preparation/train_test_split/split_pipeline.py`.
+4. A trained model goes to `envisionhgdetector/pre_built_models/` with its config.
 
 ### From video to gestures
 

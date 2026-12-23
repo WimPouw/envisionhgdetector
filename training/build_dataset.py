@@ -4,7 +4,7 @@ Run from the repository folder:
     python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
 
 INPUT_FOLDER has a folder Gesture and a folder NoGesture with one npz file per clip, such as the
-train folder made by corpus_creation_pipeline. Use a new version number in the file name when the
+train folder made by data_preparation/. Use a new version number in the file name when the
 clips change.
 
 With --clips-info, every clip also gets the annotated time, without the padding of the clips:
@@ -29,7 +29,7 @@ CLIPS_INFO_SUFFIX = "_clips_info.json"
 
 
 def read_clips_info(folder: Path, padding: Optional[float]) -> Dict[str, Dict[str, float]]:
-    """Return the annotated time of every clip in the clips info files of corpus_creation_pipeline.
+    """Return the annotated time of every clip in the clips info files of data_preparation/.
 
     The keys are the clip file names without .npz, for example Ecolang_ad03_100_Gesture_Point. The
     values are annotated_start and annotated_end in seconds from the first frame of the clip,
@@ -160,7 +160,7 @@ def main():
     parser.add_argument("input_folder", type=Path, help="Folder with the folders Gesture and NoGesture")
     parser.add_argument("output_path", type=Path, help="The .npz file to write")
     parser.add_argument("--workers", type=int, default=4, help="Number of files to read at the same time (default: 4)")
-    parser.add_argument("--clips-info", type=Path, help="Folder with the clips info files of corpus_creation_pipeline, to add the annotated time")
+    parser.add_argument("--clips-info", type=Path, help="Folder with the clips info files of data_preparation/, to add the annotated time")
     parser.add_argument("--padding", type=float, help="Padding in seconds of the pipeline, needed if some clips info files have no padded_start")
     args = parser.parse_args()
     build_dataset(args.input_folder, args.output_path, args.workers, args.clips_info, args.padding)

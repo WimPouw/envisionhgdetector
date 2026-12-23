@@ -86,7 +86,7 @@ python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
 - `world_body_landmarks`: the MediaPipe pose world landmarks, with shape (frames, 33, 4)
 - `video_name`, `corpus`, `speaker`, `clip_id`, `category`, `subtype`, `fps`, `frame_width`, `frame_height`
 
-To give every clip its annotated time, without the padding of the clips, add the folder with the clips info files of `corpus_creation_pipeline`. Older clips info files have no `padded_start`. For their clips the padding is estimated with `--padding`, the padding the pipeline used (`padding` in its config, 1 second by default). The script prints the names of these files, and the clips get `padding_estimated: True` in their metadata. The annotated time is counted from the start of the clip, which the pipeline's rule gives exactly, so only the check of the clip length below is left out for these clips:
+To give every clip its annotated time, without the padding of the clips, add the folder with the clips info files of [data_preparation](../data_preparation/README.md). Older clips info files have no `padded_start`. For their clips the padding is estimated with `--padding`, the padding the pipeline used (`padding` in its config, 1 second by default). The script prints the names of these files, and the clips get `padding_estimated: True` in their metadata. The annotated time is counted from the start of the clip, which the pipeline's rule gives exactly, so only the check of the clip length below is left out for these clips:
 
 ```bash
 python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz --clips-info CLIPS_INFO_FOLDER --padding 1.0
@@ -97,7 +97,7 @@ The script prints how well the length of the clips fits the clips info, and warn
 Good to know:
 
 - Use a new version number when the clips change. An existing file is never overwritten.
-- Use only the training part of `corpus_creation_pipeline`. Its test part is for the final evaluation.
+- Use only the training part of the split of [data_preparation](../data_preparation/README.md). Its test part is for the final evaluation.
 - Movements that are not gestures ("Move") must already be in `NoGesture`.
 - A new corpus must be added to `CORPORA` in [data.py](envision_training/data.py). First check if one person can have several speaker names in it, see `get_person`.
 - Only open `.npz` files from people you trust: loading them can run hidden code.

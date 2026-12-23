@@ -1,5 +1,7 @@
 # Corpus creation pipeline
 
+Part of envisionhgdetector since 2026-12-23 (before: [corpus_creation_pipeline](https://github.com/ShaddAhmed14/corpus_creation_pipeline), with the same history). Its clips and clips info files are the input of `training/build_dataset.py`, see the [training guide](../training/README.md).
+
 This project extracts labeled gesture and non-gesture video clips from source corpora, builds clip metadata and summary figures, and provides a separate train/test split for derived files.
 
 ## Clip creation

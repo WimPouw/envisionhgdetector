@@ -92,8 +92,8 @@ def get_annotated_frames(meta: Dict[str, Any], n_frames: int, frame_step: int) -
 
     Frame k (after skipping frames) is at k * frame_step / fps seconds from the first frame of the
     clip. It is inside if annotated_start <= that time <= annotated_end. The fps of the metadata is
-    used, which some clips have rounded down (29.97 saved as 29, see POSSIBLE_BUGS.md item 9 in
-    corpus_creation_pipeline): for them, the time of a frame is too late by about 3%, so the
+    used, which some clips have rounded down (29.97 saved as 29 by data_preparation/, a known bug):
+    for them, the time of a frame is too late by about 3%, so the
     annotated time starts and ends about 1 frame per second too early.
     """
     if "annotated_start" not in meta:
@@ -246,7 +246,7 @@ def greedy_split_speakers(
 ) -> Tuple[Dict[Person, Dict[str, list]], Dict[Person, Dict[str, list]]]:
     """Split the speakers of one corpus into training and test, with about train_ratio of the videos of every label.
 
-    Copied from train_test_split/split_pipeline.py in corpus_creation_pipeline, which made the
+    Copied from data_preparation/train_test_split/split_pipeline.py, which made the
     training and test set. The result is always the same for the same videos.
     """
     label_totals: Dict[str, int] = defaultdict(int)
