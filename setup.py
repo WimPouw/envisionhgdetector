@@ -18,7 +18,7 @@ setup(
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/wimpouw/envisionhgdetector",
-    packages=find_packages(exclude=["training*", "tests*"]),
+    packages=find_packages(exclude=["training*", "tests*", "data_preparation*"]),
     classifiers=[
         "Programming Language :: Python :: 3",
         "License :: OSI Approved :: MIT License",
