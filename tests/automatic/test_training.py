@@ -9,7 +9,7 @@ from envision_training.cnn_trainer import CNNTrainer, make_train_generator
 from envision_training.data import Clips, extract_all_videos, load_structured_dataset
 from envision_training.evaluation import evaluate_windows
 from envision_training.lgbm_trainer import LGBMTrainer
-from envision_training.trainer import train_cv, train_final, train_holdout
+from envision_training.trainer import exclude_corpora, train_cv, train_final, train_holdout
 from generate_mock_data import generate_mock_dataset
 from train import CONFIGS_DIR, load_config
 
@@ -186,3 +186,22 @@ def test_annotated_windows_need_the_annotated_time(setup, tmp_path):
     config.data = replace(config.data, npz_path=str(path), windows="annotated")
     with pytest.raises(ValueError, match="--clips-info"):
         train_final(trainer_class, config, tmp_path / "model", use_wandb=False)
+
+
+def test_exclude_corpora(setup, tmp_path):
+    trainer_class, config = setup
+    config.data = replace(config.data, exclude_corpora=("SAGA",))
+    summary = train_cv(trainer_class, config, tmp_path, use_wandb=False)
+    assert summary["corpus_SAGA_n_folds"] >= 1  # left out of training only, still validated
+    config.data = replace(config.data, exclude_corpora=("Saga",))
+    with pytest.raises(ValueError, match="unknown corpora"):
+        train_cv(trainer_class, config, tmp_path, use_wandb=False)
+
+
+def test_exclude_corpora_keeps_the_other_clips():
+    clips = Clips({"Gesture": ["a", "b", "c"]}, {"Gesture": ["SAGA", "ZHUBO", "SAGA"]}, {"Gesture": [None, 1, None]})
+    kept = exclude_corpora(clips, ("SAGA",), "test")
+    assert kept == Clips({"Gesture": ["b"]}, {"Gesture": ["ZHUBO"]}, {"Gesture": [1]})
+    assert exclude_corpora(clips, (), "test") is clips
+    with pytest.raises(ValueError, match="no Gesture clips"):
+        exclude_corpora(clips, ("SAGA", "ZHUBO"), "test")

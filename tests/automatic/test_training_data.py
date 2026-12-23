@@ -30,7 +30,7 @@ def mock_file(tmp_path_factory):
 
 
 def load(path, target_fps, labels=LABELS):
-    return load_structured_dataset(DataConfig(npz_path=str(path), class_labels=labels, min_video_length=25, windows="all"), target_fps)
+    return load_structured_dataset(DataConfig(npz_path=str(path), class_labels=labels, min_video_length=25, windows="all", exclude_corpora=()), target_fps)
 
 
 def test_clips_have_the_frames_of_the_target_fps(mock_file):

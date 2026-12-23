@@ -6,6 +6,7 @@ data:
   class_labels: [NoGesture, Gesture]
   min_video_length: 25
   windows: all  # replaced by the values under sweep
+  exclude_corpora: []  # corpora left out of the training part, e.g. [SAGA]
 
 features:
   set: world_no_visibility

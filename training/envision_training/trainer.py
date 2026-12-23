@@ -14,6 +14,7 @@ from envisionhgdetector.default_config import DEFAULT_CONFIGS
 from envisionhgdetector.state import Labels
 
 from .data import (
+    CORPORA,
     Clips,
     create_holdout_split,
     create_speaker_folds,
@@ -76,16 +77,17 @@ class Trainer(ABC):
 # SHARED STEPS
 # ============================================================================
 
-def select_windows(inside: List[Optional[np.ndarray]], windows: str, what: str) -> Optional[np.ndarray]:
+def select_windows(inside: List[Optional[np.ndarray]], windows: str, part: str) -> Optional[np.ndarray]:
     """Return which windows to use, as one value per window of all clips together, or None for all windows.
 
-    inside is the result of Trainer.windows_inside. windows is config.data.windows. Prints how many are used.
+    inside is the result of Trainer.windows_inside. windows is config.data.windows. Prints how many are used,
+    with part, the part of the data the clips are, e.g. "Fold 1 training".
     """
     if windows == "all":
         return None
     mask = np.concatenate(inside)
     n_without = sum(not clip.any() for clip in inside)
-    print(f"{what}: {mask.sum()} of {len(mask)} windows inside the annotated time, "
+    print(f"{part}: {mask.sum()} of {len(mask)} windows inside the annotated time, "
           f"{n_without} of {len(inside)} clips have none")
     return mask
 
@@ -107,15 +109,36 @@ def _scores(trainer: Trainer, clips: Clips) -> Dict[str, Dict[str, Any]]:
     return scores
 
 
-def corpus_clips(clips: Clips, corpus: str) -> Clips:
-    """Return the clips of one corpus."""
-    keep = {label: [name == corpus for name in names] for label, names in clips.corpora.items()}
+def _pick_clips(clips: Clips, keep: Callable[[str], bool]) -> Clips:
+    """Return the clips whose corpus keep accepts."""
+    kept = {label: [keep(name) for name in names] for label, names in clips.corpora.items()}
 
     def pick(values: Dict[str, list]) -> Dict[str, list]:
-        return {label: [value for value, kept in zip(clip_values, keep[label]) if kept]
+        return {label: [value for value, is_kept in zip(clip_values, kept[label]) if is_kept]
                 for label, clip_values in values.items()}
 
     return Clips(pick(clips.frames), pick(clips.corpora), pick(clips.annotated))
+
+
+def corpus_clips(clips: Clips, corpus: str) -> Clips:
+    """Return the clips of one corpus."""
+    return _pick_clips(clips, lambda name: name == corpus)
+
+
+def exclude_corpora(clips: Clips, corpora: Tuple[str, ...], part: str) -> Clips:
+    """Return the clips without those of corpora (config.data.exclude_corpora).
+
+    Prints how many are left out, with part, the part of the data the clips are, e.g. "Fold 1 training".
+    """
+    if not corpora:
+        return clips
+    kept = _pick_clips(clips, lambda name: name not in corpora)
+    n_clips, n_kept = (sum(len(frames) for frames in c.frames.values()) for c in (clips, kept))
+    print(f"{part}: {n_clips - n_kept} of {n_clips} clips left out, those of {', '.join(corpora)}")
+    for label, frames in kept.frames.items():
+        if not frames:
+            raise ValueError(f"{part}: no {label} clips are left without {', '.join(corpora)}.")
+    return kept
 
 
 def _evaluate(trainer: Trainer, clips: Clips) -> Dict[str, Any]:
@@ -150,6 +173,9 @@ def _load_dataset(config: Config) -> Dict[str, Any]:
             f"min_video_length ({config.data.min_video_length}) must be at least window_length "
             f"({config.features.window_length}), because a shorter clip has no window."
         )
+    unknown = sorted(set(config.data.exclude_corpora) - set(CORPORA))
+    if unknown:
+        raise ValueError(f"exclude_corpora has unknown corpora {unknown}, expected some of {CORPORA}.")
     dataset = load_structured_dataset(config.data, config.features.target_fps)
     for label in config.data.class_labels:
         clips = dataset[f"{label}_landmarks"]
@@ -200,6 +226,7 @@ def train_cv(trainer_class: Type[Trainer], config: Config, output_dir: Path, use
     all_results = []
     for fold_idx, (train_speakers, val_speakers) in enumerate(folds):
         clips = extract_videos_for_speakers(dataset, train_speakers, labels, min_length)
+        clips = exclude_corpora(clips, config.data.exclude_corpora, f"Fold {fold_idx + 1} training")
         val_clips = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
         print_dataset_summary(clips.frames, f"FOLD {fold_idx + 1} — TRAIN")
         print_dataset_summary(val_clips.frames, f"FOLD {fold_idx + 1} — VAL")
@@ -244,6 +271,7 @@ def train_holdout(trainer_class: Type[Trainer], config: Config, output_dir: Path
     )
 
     clips = extract_videos_for_speakers(dataset, fit_speakers, labels, min_length)
+    clips = exclude_corpora(clips, config.data.exclude_corpora, "Holdout training")
     val_clips = extract_videos_for_speakers(dataset, val_speakers, labels, min_length)
     test_clips = extract_videos_for_speakers(dataset, test_speakers, labels, min_length)
     print_dataset_summary(clips.frames, "HOLDOUT — TRAIN")
@@ -268,6 +296,7 @@ def train_final(trainer_class: Type[Trainer], config: Config, output_dir: Path, 
     set_seeds(config.training.seed)
     dataset = _load_dataset(config)
     clips = extract_all_videos(dataset, config.data.class_labels, config.data.min_video_length)
+    clips = exclude_corpora(clips, config.data.exclude_corpora, "Final training")
     print_dataset_summary(clips.frames, "FINAL TRAINING — ALL DATA")
 
     trainer = trainer_class(config)

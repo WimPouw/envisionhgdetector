@@ -156,6 +156,14 @@ python training/train.py --model lightgbm --mode sweep --config training/configs
 python training/train.py --model cnn_b --mode sweep --config training/configs/compare_windows_cnn_b.yaml
 ```
 
+To see which corpus hurts the most, leave one corpus out of the training part with `exclude_corpora` in the `data` section, for example `exclude_corpora: [SAGA]`. The validation clips stay the same, so the runs can be compared. The sweep below trains one cross-validation with every corpus, and one without each corpus, with the settings of [best_lightgbm.yaml](configs/best_lightgbm.yaml). Compare the scores per corpus (see [Results](#results)) of the other corpora with the run that leaves none out. `exclude_corpora` works for both models; the sweep is for LightGBM, which is faster:
+
+```bash
+OMP_NUM_THREADS=8 python training/train.py --model lightgbm --mode sweep --config training/configs/compare_corpora_lightgbm.yaml --npz-path <dataset made with --clips-info>
+```
+
+A config file from before a setting existed, such as one a run saved, still loads: the setting gets the value that training used before (`windows: all`, `exclude_corpora: []`), with a warning.
+
 ## From sweep to released model
 
 1. **Search for settings.** The sweep optimises the balanced accuracy, averaged over the folds. The values to try are in the `sweep` section of the config.

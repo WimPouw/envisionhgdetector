@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import train
 from build_dataset import build_dataset
-from envision_training.data import load_structured_dataset
+from envision_training.data import CORPORA, load_structured_dataset
 from generate_mock_data import generate_mock_dataset
 from get_best_config import save_config
 
@@ -71,7 +71,7 @@ def clips_folder(tmp_path):
 def test_build_dataset(clips_folder, tmp_path):
     path = tmp_path / "dataset.npz"
     build_dataset(clips_folder, path, n_workers=2)
-    config = DataConfig(npz_path=str(path), class_labels=("NoGesture", "Gesture"), min_video_length=25, windows="all")
+    config = DataConfig(npz_path=str(path), class_labels=("NoGesture", "Gesture"), min_video_length=25, windows="all", exclude_corpora=())
     dataset = load_structured_dataset(config, target_fps=25)
     for label in config.class_labels:
         assert [clip.shape for clip in dataset[f"{label}_landmarks"]] == [(30, 92)] * 2
@@ -125,3 +125,11 @@ def test_compare_windows_config(name):
     for windows in ("all", "annotated"):
         config.apply_sweep_values({"data": {"windows": windows}})
         assert config.data.windows == windows
+
+
+def test_compare_corpora_config():
+    config = train.load_config("lightgbm", train.CONFIGS_DIR / "compare_corpora_lightgbm.yaml", npz_path=None, quick=False)
+    values = config.sweep["parameters"]["data"]["parameters"]["exclude_corpora"]["values"]
+    assert values[0] == [] and sorted(corpus for value in values[1:] for corpus in value) == sorted(CORPORA)
+    config.apply_sweep_values({"data": {"exclude_corpora": ["SAGA"]}})  # W&B gives a list
+    assert config.data.exclude_corpora == ("SAGA",)

@@ -4,9 +4,11 @@ A config file (YAML) has the sections data, features, model, training and valida
 sections are optional: sweep (the W&B search space) and provenance (where the file
 comes from: machine, versions, run). Training and inference read it with the same
 classes. The files are the only place for values: fields have no defaults here, so
-a missing or misspelled name raises an error.
+a missing or misspelled name raises an error. The one exception are fields added later, see
+ADDED_LATER: a file without one, such as the config a run saved before, still loads, with a warning.
 """
 
+import warnings
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -29,15 +31,31 @@ def _check_names(where: str, names, required: set, optional: set = frozenset()) 
         raise ValueError(f"{where}: missing {missing}, unknown {unknown}.")
 
 
+# Fields added after configs were already saved, per section class, with the value that older files mean:
+# what training did before the field existed
+ADDED_LATER = {
+    "DataConfig": {
+        "windows": "all",  # 2026-12-22
+        "exclude_corpora": [],  # 2026-12-23
+    },
+}
+
+
 def _build_section(section_class: type, values: Any, where: str):
     """Turn one section of the file, e.g. "model", into its class, e.g. CNNModelConfig.
 
     Raises an error if a field is missing or unknown, e.g. "dropout" instead of
-    "dropout_rate". Lists become tuples, other values are kept as they are. Only the
-    names are checked, not whether a value makes sense.
+    "dropout_rate". A missing field of ADDED_LATER gets its value there, with a warning.
+    Lists become tuples, other values are kept as they are. Only the names are checked,
+    not whether a value makes sense.
     """
     if not isinstance(values, dict):
         raise ValueError(f"{where}: expected fields with values, found {values!r}.")
+    for name, value in ADDED_LATER.get(section_class.__name__, {}).items():
+        if name not in values:
+            warnings.warn(f"{where}: no '{name}', the file is older than this field. Using {value!r}, "
+                          "as training did before.")
+            values = {**values, name: value}
     _check_names(where, values, required={field.name for field in fields(section_class)})
     return section_class(**{
         key: tuple(value) if isinstance(value, list) else value
@@ -118,10 +136,15 @@ class DataConfig:
     # CNN: the middle) is inside the annotated time, without the padding. annotated needs a dataset
     # made with build_dataset.py --clips-info
     windows: str
+    # Corpora left out of the training part, e.g. (SAGA,). Validation and test clips stay the same, so runs
+    # with different values can be compared. Training only: final mode leaves them out of all clips
+    exclude_corpora: Tuple[str, ...]
 
     def __post_init__(self):
         if self.windows not in WINDOW_CHOICES:
             raise ValueError(f"windows must be one of {WINDOW_CHOICES}, got {self.windows!r}.")
+        if not isinstance(self.exclude_corpora, tuple) or not all(isinstance(c, str) for c in self.exclude_corpora):
+            raise ValueError(f"exclude_corpora must be a list of corpus names, got {self.exclude_corpora!r}.")
 
 
 @dataclass

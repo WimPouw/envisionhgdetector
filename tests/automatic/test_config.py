@@ -38,6 +38,7 @@ def load_changed(tmp_path, section, changes=(), remove=()):
     ("features", {"target_fps": True}, "target_fps"),
     ("model", {"preprocessing": "enhnaced"}, "preprocessing"),
     ("model", {"dropout": 0.5}, "unknown .*dropout"),
+    ("data", {"exclude_corpora": "SAGA"}, "exclude_corpora"),
 ])
 def test_wrong_value_or_name(tmp_path, section, changes, message):
     with pytest.raises(ValueError, match=message):
@@ -47,6 +48,13 @@ def test_wrong_value_or_name(tmp_path, section, changes, message):
 def test_missing_field(tmp_path):
     with pytest.raises(ValueError, match="missing .*target_fps"):
         load_changed(tmp_path, "features", remove=["target_fps"])
+
+
+def test_older_file_without_later_fields(tmp_path):
+    with pytest.warns(UserWarning, match="older than this field"):
+        config = load_changed(tmp_path, "data", remove=["windows", "exclude_corpora"])
+    assert config.data.windows == "all"
+    assert config.data.exclude_corpora == ()
 
 
 def test_feature_set_with_a_known_problem(tmp_path):

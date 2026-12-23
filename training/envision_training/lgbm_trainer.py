@@ -60,10 +60,10 @@ class LGBMTrainer(Trainer):
         inside = [clip for label in clips.frames for clip in self.windows_inside(clips.annotated[label], stride)]
         return np.concatenate(features), self.label_encoder.transform(labels), inside
 
-    def _chosen_features(self, clips: Clips, what: str) -> Tuple[np.ndarray, np.ndarray]:
+    def _chosen_features(self, clips: Clips, part: str) -> Tuple[np.ndarray, np.ndarray]:
         """Return the features and labels of the windows that config.data.windows chooses."""
         features, y, inside = self._extract_features(clips)
-        chosen = select_windows(inside, self.config.data.windows, what)
+        chosen = select_windows(inside, self.config.data.windows, part)
         return (features, y) if chosen is None else (features[chosen], y[chosen])
 
     def fit(self, clips: Clips, val_clips: Optional[Clips], seed: int, log: Log) -> None:
