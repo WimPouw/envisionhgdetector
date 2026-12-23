@@ -33,6 +33,16 @@ python main.py
 
 The output directory contains `GestureClips/`, `NoGestureClips/`, and `MoveClips/`; per-video JSON records in `ClipsInfo/`; aggregate `clips_metadata.json`; CSV tables and PNG figures in `summary_plots_tables/`; and timestamped logs in `logs/`. `num_workers` controls corpus-level concurrency. Set `create_clips: false` to rebuild metadata and summaries from existing `ClipsInfo/` records.
 
+### Check old clips info files
+
+This is a legacy check only. Clips info files written by older versions of the pipeline have no `padded_start` and `padded_end`. They are only updated when the pipeline runs with `legacy_conversion: true` in `defaults` and finds the source video of the file. `corpus_clips_creation/check_clips_info.py` lists the files that still have clips without these fields. It uses only the standard library and works on `ClipsInfo/` and on the stripped copy. Run it from the project root:
+
+```powershell
+python corpus_clips_creation/check_clips_info.py OUTPUT_DIR/ClipsInfo
+```
+
+The script exits with code 0 when every clip has both fields and 1 otherwise.
+
 ## Train/test split
 
 The separate `train_test_split/main.py` stage reads `clips_metadata.json` and groups matching derived files by corpus and speaker. Before running it, edit `files_directory` (derived files), `file_extension` (default `.npz`), and `output_directory` in that script. Set `defaults.output_directory` in `config/corpus_details_template.yaml` to the directory containing `clips_metadata.json`, since the split script reads the template directly. Set `RENDERINGS_DIR` in `train_test_split/special_functions.py` if you want matching rendering videos copied.
