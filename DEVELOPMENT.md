@@ -118,6 +118,8 @@ The training data only has world landmarks. A per-frame set can only be used for
 
 `basic` and `extended` cannot be selected, because some of their values are wrong. The registry says why.
 
+The CNN setting `model.preprocessing` (not a feature set) can be `basic` or `enhanced`. Every model so far uses `basic`, as the old training code always did; `enhanced` has never been trained and has a known problem: the second differences of the second frame of each window equal its first differences, because the first frame is filled with zeros. Fix that before training with it.
+
 ## Add a model
 
 In `envisionhgdetector/`:

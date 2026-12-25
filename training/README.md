@@ -18,28 +18,29 @@ Run all commands from the repository folder.
    └── NoGesture/
    ```
    ```bash
-   python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
+   python training/build_dataset.py INPUT_FOLDER NPZ_PATH.npz
    ```
 4. **Test on the real dataset and W&B** with a very short run (2 folds), logged to a separate W&B project `test`. Check that the run appears on wandb.ai with its metrics:
    ```bash
-   python training/train.py --model lightgbm --mode cv --quick --project test --npz-path data/world_landmarks_v2.npz
+   python training/train.py --model lightgbm --mode cv --quick --project test --npz-path NPZ_PATH
    ```
 5. **Test a sweep** the same way. It should start a sweep in the project `test` and finish one short run per feature set:
    ```bash
-   python training/train.py --model lightgbm --mode sweep --config training/configs/compare_features_lightgbm.yaml --quick --project test --npz-path data/world_landmarks_v2.npz
+   python training/train.py --model lightgbm --mode sweep --config training/configs/compare_features_lightgbm.yaml --quick --project test --npz-path NPZ_PATH
    ```
 6. **Compare the feature sets** ([Compare feature sets](#compare-feature-sets)). Each command runs one cross-validation per feature set: 3 for LightGBM, 2 for the CNN.
    ```bash
    OMP_NUM_THREADS=8 python training/train.py --model lightgbm --mode sweep \
      --config training/configs/compare_features_lightgbm.yaml \
-     --npz-path data/world_landmarks_v2.npz \
+     --npz-path NPZ_PATH \
      --output-dir output/compare_features_lightgbm
    python training/train.py --model cnn_b --mode sweep \
      --config training/configs/compare_features_cnn_b.yaml \
-     --npz-path data/world_landmarks_v2.npz \
+     --npz-path NPZ_PATH \
      --output-dir output/compare_features_cnn_b
    ```
-   - LightGBM uses all processor cores unless `OMP_NUM_THREADS` limits them. Choose a number that leaves room for others on a shared computer.
+   - `OMP_NUM_THREADS=8` sets an environment variable for this one command only, and limits LightGBM to 8 threads, which is about 8 processor cores. Without it LightGBM uses all cores. Choose a number that leaves room for others on a shared computer.
+   - The CNN uses every GPU it can see. On a shared computer, first run `export CUDA_VISIBLE_DEVICES=0` with the number of your booked GPU (`nvidia-smi` lists them); it holds for the rest of the terminal session. `export CUDA_VISIBLE_DEVICES=` (empty) trains on the CPU. The GPU setup is in [DEVELOPMENT.md](../DEVELOPMENT.md#gpu).
    - Every run of a sweep gets its own folder inside `--output-dir`, named after its W&B run id. A separate folder per sweep keeps the results of different sweeps apart.
 7. **Search for the best settings.** Put the best feature set in `features: set:` of the model's config file, then run the sweep, test the settings on other people and train the final model ([From sweep to released model](#from-sweep-to-released-model)).
 
@@ -56,12 +57,17 @@ wandb login
 
 Without a W&B account, add `--no-wandb` to the training commands. Only sweeps need W&B.
 
+<details>
+<summary>Keep the W&B files off a small drive</summary>
+
 W&B keeps a local copy of every run in the folder `wandb` inside `--output-dir`. It also uses a cache (`~/.cache/wandb`) and a folder for files to upload (`~/.local/share/wandb`). To keep those off a small drive:
 
 ```bash
 export WANDB_CACHE_DIR=/big/drive/wandb_cache
 export WANDB_DATA_DIR=/big/drive/wandb_data
 ```
+
+</details>
 
 ### Quick test
 
@@ -78,7 +84,7 @@ The models are trained on one `.npz` file with the landmarks of all clips. It is
 To make a new one from the files of single clips:
 
 ```bash
-python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
+python training/build_dataset.py INPUT_FOLDER NPZ_PATH
 ```
 
 `INPUT_FOLDER` has the folders `Gesture` and `NoGesture`, with one `.npz` file per clip. Each file needs:
@@ -86,13 +92,21 @@ python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz
 - `world_body_landmarks`: the MediaPipe pose world landmarks, with shape (frames, 33, 4)
 - `video_name`, `corpus`, `speaker`, `clip_id`, `category`, `subtype`, `fps`, `frame_width`, `frame_height`
 
-To give every clip its annotated time, without the padding of the clips, add the folder with the clips info files of [data_preparation](../data_preparation/README.md). Older clips info files have no `padded_start`. For their clips the padding is estimated with `--padding`, the padding the pipeline used (`padding` in its config, 1 second by default). The script prints the names of these files, and the clips get `padding_estimated: True` in their metadata. The annotated time is counted from the start of the clip, which the pipeline's rule gives exactly, so only the check of the clip length below is left out for these clips:
+<details>
+<summary>The annotated time of every clip (<code>--clips-info</code>)</summary>
+
+To give every clip its annotated time, without the padding of the clips, add the folder with the clips info files of [data_preparation](../data_preparation/README.md). Older clips info files have no `padded_start`. For their clips the padding is estimated with `--padding`, the padding the pipeline used (`padding` in its config, 1 second by default). The script prints the names of these files, and the clips get `padding_estimated: True` in their metadata. The annotated time is counted from the start of the clip, which the pipeline's rule gives exactly, so only the check of the clip length below is left out for these clips. Most clips have the full padding before and after the gesture; a clip has less only where it is cut off by the start or the end of its video, and there the estimated padding is too long:
 
 ```bash
-python training/build_dataset.py INPUT_FOLDER data/world_landmarks_v2.npz --clips-info CLIPS_INFO_FOLDER --padding 1.0
+python training/build_dataset.py INPUT_FOLDER NPZ_PATH --clips-info CLIPS_INFO_FOLDER --padding 1.0
 ```
 
 The script prints how well the length of the clips fits the clips info, and warns about clips that end before their annotated time.
+
+</details>
+
+<details>
+<summary>Good to know</summary>
 
 Good to know:
 
@@ -101,6 +115,8 @@ Good to know:
 - Movements that are not gestures ("Move") must already be in `NoGesture`.
 - A new corpus must be added to `CORPORA` in [data.py](envision_training/data.py). First check if one person can have several speaker names in it, see `get_person`.
 - Only open `.npz` files from people you trust: loading them can run hidden code.
+
+</details>
 
 ## Train a model
 
@@ -117,6 +133,9 @@ python training/train.py --model cnn_b --mode cv
 | `holdout` | Trains on part of the people and tests on the others. A third group decides when to stop early | estimate how well the model does on new people |
 | `final` | Trains on all clips, without validation | make the model for inference |
 
+<details>
+<summary>Other options</summary>
+
 Other options:
 
 | Option | Meaning |
@@ -129,6 +148,8 @@ Other options:
 | `--project` | W&B project. Default: `envisionhg-cnn` or `envisionhg-lgbm` |
 | `--sweep-count` | Number of sweep runs. Default: 50 |
 
+</details>
+
 ### Windows inside the annotated time
 
 Every window of a clip gets the label of the clip, also the windows in the padding before and after the gesture. `windows` in the `data` section of the config chooses the windows to use:
@@ -138,7 +159,12 @@ Every window of a clip gets the label of the clip, also the windows in the paddi
 
 The choice is used for training, for early stopping and for the reported metrics, for Gesture and NoGesture clips alike. The run prints how many windows are chosen, and how many clips have none.
 
+<details>
+<summary>Note on videos of 29.97 and 23.976 fps</summary>
+
 Note: the time of a frame comes from the `fps` of the clip. Videos of 29.97 and 23.976 fps have it saved as 29 and 23 (Ecolang, GESRES and some TedM3D videos), so for their clips the annotated time starts and ends about 1 frame per second of clip too early.
+
+</details>
 
 ## Compare feature sets
 
@@ -149,6 +175,9 @@ python training/train.py --model lightgbm --mode sweep --config training/configs
 python training/train.py --model cnn_b --mode sweep --config training/configs/compare_features_cnn_b.yaml
 ```
 
+<details>
+<summary>With or without the windows in the padding</summary>
+
 To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, both with `engineered_no_visibility` (LightGBM) or `world_no_visibility` (CNN). It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
 
 ```bash
@@ -156,11 +185,18 @@ python training/train.py --model lightgbm --mode sweep --config training/configs
 python training/train.py --model cnn_b --mode sweep --config training/configs/compare_windows_cnn_b.yaml
 ```
 
+</details>
+
+<details>
+<summary>Leave one corpus out of training</summary>
+
 To see which corpus hurts the most, leave one corpus out of the training part with `exclude_corpora` in the `data` section, for example `exclude_corpora: [SAGA]`. The validation clips stay the same, so the runs can be compared. The sweep below trains one cross-validation with every corpus, and one without each corpus, with the settings of [best_lightgbm.yaml](configs/best_lightgbm.yaml). Compare the scores per corpus (see [Results](#results)) of the other corpora with the run that leaves none out. `exclude_corpora` works for both models; the sweep is for LightGBM, which is faster:
 
 ```bash
 OMP_NUM_THREADS=8 python training/train.py --model lightgbm --mode sweep --config training/configs/compare_corpora_lightgbm.yaml --npz-path <dataset made with --clips-info>
 ```
+
+</details>
 
 A config file from before a setting existed, such as one a run saved, still loads: the setting gets the value that training used before (`windows: all`, `exclude_corpora: []`), with a warning.
 
@@ -212,9 +248,14 @@ The metrics count windows, not clips or gestures:
 - `balanced_accuracy`: the mean of the accuracy on Gesture and on NoGesture windows. A window counts as Gesture from a probability of `eval_threshold`.
 - `roc_auc`: how well the probabilities separate the two classes, without a threshold.
 
+<details>
+<summary>Metrics on all windows, on the annotated time, and per corpus</summary>
+
 The metrics without a prefix use the windows that `windows` in the config chooses, see [Windows inside the annotated time](#windows-inside-the-annotated-time). The same metrics are also given for all windows, with the prefix `all_` (for example `all_balanced_accuracy`), and, if every clip has an annotated time, for the windows inside it, with the prefix `annotated_`. To compare a run with `all` and a run with `annotated`, use the same prefix in both, for example `mean_annotated_balanced_accuracy`.
 
 The same metrics are given for the clips of every corpus, for example `corpus_SAGA_annotated_balanced_accuracy`, with the number of clips as `corpus_SAGA_n_clips`. A corpus has no score in a fold where none of its people are in the validation part, or where its clips have only one label. The summary then averages over the other folds, and `corpus_SAGA_n_folds` says over how many. ZHUBO shows one person, so it is only used for training and has no score.
+
+</details>
 
 ## How people are split
 

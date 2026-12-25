@@ -8,6 +8,7 @@
 - `plots.js`: Plotly similarity and kinematic charts, hover/click/keyboard events.
 - `video.js`: tracked/source preference and video playback.
 - `vendor/plotly-3.7.0.min.js`: pinned Plotly.js distribution, MIT licensed; copied from the installed Plotly Python package's `package_data/plotly.min.js`. Upstream: https://github.com/plotly/plotly.js/releases/tag/v3.7.0
+  The package does not install Plotly: the dashboard always uses this file, so new Plotly versions change nothing. To update Plotly, replace the file with the new `plotly.min.js`, change its name in `dashboard.html`, and check the charts.
 
 Only directory **handles** are persisted in IndexedDB, never dataset contents.
 Theme preference is saved separately in localStorage.
