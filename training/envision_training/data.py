@@ -124,10 +124,8 @@ def get_person(meta: Dict[str, Any]) -> Person:
         return Person(corpus, "all")
     if corpus == "SAGAplus":  # films the people of SAGA from another angle: V9K2 is V9 in SAGA
         return Person("SAGA", speaker.removesuffix("K2"))
-    if corpus == "GESRES":  # one video is split into two views
+    if corpus == "GESRES":  # front and side are one video with two people; kept on the same side of the split
         return Person(corpus, speaker.removesuffix("_front").removesuffix("_side"))
-    # TODO check if a Multisimo moderator, e.g. M001 in S02_M001 and S03_M001, is the same person in all sessions.
-    # For now they count as different people
     return Person(corpus, speaker)
 
 
