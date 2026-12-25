@@ -40,7 +40,7 @@ Run all commands from the repository folder.
      --output-dir output/compare_features_cnn_b
    ```
    - `OMP_NUM_THREADS=8` sets an environment variable for this one command only, and limits LightGBM to 8 threads, which is about 8 processor cores. Without it LightGBM uses all cores. Choose a number that leaves room for others on a shared computer.
-   - The CNN uses every GPU it can see. On a shared computer, first run `export CUDA_VISIBLE_DEVICES=0` with the number of your booked GPU (`nvidia-smi` lists them); it holds for the rest of the terminal session. `export CUDA_VISIBLE_DEVICES=` (empty) trains on the CPU. The GPU setup is in [DEVELOPMENT.md](../DEVELOPMENT.md#gpu).
+   - The CNN uses every GPU it can see. On a shared computer, first run `export CUDA_VISIBLE_DEVICES=0` with the number of your booked GPU (`nvidia-smi` lists them); it holds for the rest of the terminal session. `export CUDA_VISIBLE_DEVICES=` (empty) trains on the CPU. The GPU setup is under [GPU](#gpu).
    - Every run of a sweep gets its own folder inside `--output-dir`, named after its W&B run id. A separate folder per sweep keeps the results of different sweeps apart.
 7. **Search for the best settings.** Put the best feature set in `features: set:` of the model's config file, then run the sweep, test the settings on other people and train the final model ([From sweep to released model](#from-sweep-to-released-model)).
 
@@ -48,7 +48,7 @@ Add your own runs as you like: copy a config file, change it, and give it with `
 
 ## Setup
 
-Create the [development environment](../DEVELOPMENT.md#setup), then install W&B, which logs the training runs:
+[Install from source](../README.md#installation), then install W&B, which logs the training runs:
 
 ```bash
 pip install -r training/requirements.txt
@@ -68,6 +68,43 @@ export WANDB_DATA_DIR=/big/drive/wandb_data
 ```
 
 </details>
+
+### GPU
+
+Only needed to train the CNN faster, and only for NVIDIA GPUs. The [installation from source](../README.md#installation) installs TensorFlow for the CPU.
+
+<details>
+<summary>Linux</summary>
+
+After `pip install -e .`, swap the CPU TensorFlow for the GPU one:
+
+```bash
+pip uninstall -y tensorflow-cpu
+pip install "tensorflow[and-cuda]==2.15.1"
+```
+
+`pip check` then reports that `tensorflow-cpu` is missing. That is expected.
+
+</details>
+
+<details>
+<summary>Windows</summary>
+
+TensorFlow 2.15 cannot use the GPU in Windows itself, only in WSL2 (Linux inside Windows).
+
+1. In PowerShell as administrator, run `wsl --install`, and restart the computer.
+2. Install the NVIDIA driver in Windows, not in WSL2.
+3. Open Ubuntu from the Start menu, install Conda and get the repository there, and follow the Linux steps.
+
+</details>
+
+Macs have no NVIDIA GPU, so training runs on the CPU there.
+
+To check if TensorFlow finds the GPU:
+
+```bash
+python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"
+```
 
 ### Quick test
 
@@ -178,7 +215,7 @@ python training/train.py --model cnn_b --mode sweep --config training/configs/co
 <details>
 <summary>With or without the windows in the padding</summary>
 
-To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, both with `engineered_no_visibility` (LightGBM) or `world_no_visibility` (CNN). It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
+To see if leaving out the windows in the padding helps (see [Windows inside the annotated time](#windows-inside-the-annotated-time)), run the sweep that trains one cross-validation with `windows: all` and one with `windows: annotated`, while keeping other parameters constant. It needs a dataset made with `--clips-info`. Compare the two runs on `mean_annotated_balanced_accuracy`, the score on the windows inside the annotated time:
 
 ```bash
 python training/train.py --model lightgbm --mode sweep --config training/configs/compare_windows_lightgbm.yaml
@@ -230,6 +267,28 @@ A config file from before a setting existed, such as one a run saved, still load
    detector.process_video("video.mp4", "output/test")
    ```
 6. **Ship it with the package.** Copy both files to `envisionhgdetector/pre_built_models/`. For LightGBM, also change `best_lightgbm.pkl` to `best_lightgbm.json` in `DEFAULT_WEIGHTS` in [default_config.py](../envisionhgdetector/default_config.py), because the model now shipped still has the old file format.
+7. **Publish a new version of the package.**
+
+   <details>
+   <summary>Update the files, build and upload</summary>
+
+   Update these files first:
+   - `setup.py`: `version`. Also `__version__` in `envisionhgdetector/__init__.py`, which must be the same.
+   - `CITATION.cff`: `version` and `date-released`.
+   - `MANIFEST.in`: the model files and folders that the package must contain.
+
+   Then build and upload, from the repository folder, in a clean environment with `wheel` and `twine` installed (`pip install wheel twine`):
+
+   ```bash
+   conda activate envision_test
+   rm -rf build dist          # otherwise older builds are uploaded too
+   python setup.py bdist_wheel
+   twine upload dist/*
+   ```
+
+   `twine` asks for a PyPI API token: create one in your PyPI account settings.
+
+   </details>
 
 ## Results
 
@@ -263,4 +322,22 @@ A person is never in both the training and the validation or test part. Some cor
 
 All clips of ZHUBO show the same person, so they are only used for training.
 
-Scores are not comparable with those of the old `envisionhg-training` repository, which split by speaker name.
+
+## Moving from the old training repository
+
+These settings existed in the old `envisionhg-training` (owner: Babajide Owoyele) repository, and are gone:
+
+<details>
+<summary>Removed settings, and how to bring them back</summary>
+
+| Setting | Now | To bring it back |
+|---|---|---|
+| `optimizer` (CNN) | Always Adam | Add the field, and choose the optimizer in `CNNTrainer` |
+| `strategy` (validation) | Always split by person | Add the field, and choose the split function in `trainer.py` |
+| `min_iterations` (LightGBM) | Training can stop early at any tree | Write an early-stopping callback. LightGBM has no such setting |
+| `is_unbalance` (LightGBM) | `class_weight_power` balances the classes | Only works with the objectives `binary` and `multiclassova`. Do not combine it with `class_weight_power` |
+| `move_oversample_factor` (CNN) | It never had an effect | Keep the original label of each clip in the dataset, and use it in `make_train_generator` |
+| `source_labels`, `move_merge_target` (LightGBM) | Move is merged into NoGesture before the dataset is made | Not needed |
+| `num_features`, `num_landmarks`, `n_engineered_features`, `dataset_name` | Follow from `features.set` | Not needed |
+
+</details>

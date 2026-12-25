@@ -4,7 +4,7 @@ This project extracts labeled gesture and non-gesture video clips from source co
 
 ## Clip creation
 
-Use the [development environment](../DEVELOPMENT.md#setup) of envisionhgdetector, and run the following command to add what data preparation needs on top. `ffmpeg` and `ffprobe` must also be on `PATH`:
+Use the [development environment](../README.md#installation) of envisionhgdetector, and run the following command to add what data preparation needs on top. `ffmpeg` and `ffprobe` must also be on `PATH`:
 
 ```bash
 pip install -r data_preparation/requirements.txt
