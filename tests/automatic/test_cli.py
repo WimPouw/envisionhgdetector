@@ -15,7 +15,7 @@ def run(monkeypatch, *arguments):
     return use_cli.main()
 
 
-def test_detect_and_compare(video_folder, tmp_path, monkeypatch):  # noqa: F811
+def test_detect_and_postprocessing(video_folder, tmp_path, monkeypatch):  # noqa: F811
     videos, output = tmp_path / "videos", tmp_path / "output"
     (videos / "sub").mkdir(parents=True)
     shutil.copy(video_folder / "person.mp4", videos / "sub" / "kid.mp4")
@@ -25,7 +25,7 @@ def test_detect_and_compare(video_folder, tmp_path, monkeypatch):  # noqa: F811
     assert (results / "inference" / "kid_segments.csv").exists()
     assert (results / "postprocessing" / "kid_labeled.mp4").exists()
 
-    assert run(monkeypatch, "compare", videos, output) == 0
+    assert run(monkeypatch, "postprocessing", videos, output) == 0
     assert (output / "analysis" / "dtw_distances.npy").exists()
     assert list((results / "postprocessing" / "segments").rglob("*_cnn_features.npy"))
 
@@ -36,7 +36,7 @@ def test_elan_only_and_failed_videos(video_folder, tmp_path, monkeypatch):  # no
 
 
 @pytest.mark.parametrize("arguments", [
-    [], ["detect"], ["detect", "missing.mp4"], ["compare", "missing.mp4"],
+    [], ["detect"], ["detect", "missing.mp4"], ["postprocessing", "missing.mp4"],
     ["detect", ".", "--gesture-threshold", "1.5"], ["detect", ".", "--min-gap", "-1"],
     ["detect", ".", "--model", "combined", "--weights", "x.h5"], ["detect", ".", "--elan-only", "--label-video"],
 ])

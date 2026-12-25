@@ -2,7 +2,7 @@
 
     envisionhgdetector detect my_videos results     # find gestures in videos
     envisionhgdetector webcam                       # find gestures live
-    envisionhgdetector compare my_videos results    # compare the gestures that detect found
+    envisionhgdetector postprocessing my_videos results  # cut, retrack and compare the gestures that detect found
 
 Add --help for the options, e.g. envisionhgdetector detect --help. Without the installed command,
 use python -m envisionhgdetector.use_cli in place of envisionhgdetector.
@@ -86,14 +86,14 @@ def build_argument_parser() -> argparse.ArgumentParser:
     _add_threshold_arguments(webcam)
     webcam.set_defaults(run=run_webcam, parser=webcam)
 
-    compare = commands.add_parser(
-        "compare", help="compare the gestures that detect found",
+    postprocessing = commands.add_parser(
+        "postprocessing", help="cut, retrack and compare the gestures that detect found",
         description="Cut every gesture out of the videos, track the body, and calculate kinematics and similarity. Run detect first.",
     )
-    compare.add_argument("input", type=Path, help="the same video or folder as for detect")
-    compare.add_argument("output", type=Path, nargs="?", default=Path("output_detection"),
+    postprocessing.add_argument("input", type=Path, help="the same video or folder as for detect")
+    postprocessing.add_argument("output", type=Path, nargs="?", default=Path("output_detection"),
                          help="the same results folder as for detect (default: %(default)s)")
-    compare.set_defaults(run=run_compare, parser=compare)
+    postprocessing.set_defaults(run=run_postprocessing, parser=postprocessing)
     return parser
 
 
@@ -167,7 +167,7 @@ def analyze_session(detector: RealtimeGestureDetector, session: str, output_fold
     print(f"Segments: {len(segments)}")
 
 
-def run_compare(args: argparse.Namespace) -> int:
+def run_postprocessing(args: argparse.Namespace) -> int:
     for path in (args.input, args.output):
         if not path.exists():
             args.parser.error(f"{path} does not exist.")
